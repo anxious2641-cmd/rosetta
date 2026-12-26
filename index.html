@@ -83,6 +83,12 @@
   #admin form > * { width: 100%; }
   #admin .row { justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
   #admin-close { margin-top: 16px; }
+  #public { width: 360px; }
+  #public-search, #public-close { width: 100%; margin: 8px 0; }
+  #public-list { max-height: 45vh; overflow-y: auto; }
+  #public-list .row { gap: 8px; margin: 6px 0; }
+  #public-list .info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  #public-list button { width: auto; }
   #banned::backdrop { background: var(--bg); }
   #settings-close { margin-top: 16px; }
   [hidden] { display: none !important; }
@@ -287,10 +293,14 @@
       <svg class="icon" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>
       <span id="dm-badge" class="badge" hidden></span>
     </button>
+    <button id="discover" title="Public servers" aria-label="Public servers">
+      <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>
+    </button>
     <button id="create" title="New server" aria-label="New server">+</button>
     <div id="servers"></div>
   </nav>
   <div id="server-menu" class="popup-menu" hidden>
+    <button id="server-public" hidden></button>
     <button id="server-delete"></button>
   </div>
   <aside>
@@ -503,6 +513,14 @@
       <button id="group-create">Create group</button>
       <button type="button" id="group-cancel">Cancel</button>
     </form>
+  </dialog>
+  <dialog id="public">
+    <b>Public servers</b>
+    <input id="public-search" placeholder="Search servers" maxlength="40" autocomplete="off">
+    <div id="public-note" class="dim"></div>
+    <div id="public-list"></div>
+    <div class="dim">To list your own, right-click its icon and choose Make public.</div>
+    <button type="button" id="public-close">Done</button>
   </dialog>
   <dialog id="title-dialog">
     <form id="title-form">

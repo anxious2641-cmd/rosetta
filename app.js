@@ -1587,6 +1587,8 @@ function openServerMenu(server, button) {
   const action = $('server-delete');
   action.textContent = server.hosted ? 'Delete server' : 'Leave server';
   action.className = '';
+  $('server-public').hidden = !server.hosted || !NAME_SERVER;
+  $('server-public').textContent = server.public ? 'Make private' : 'Make public';
   const box = button.getBoundingClientRect();
   $('server-menu').style.left = Math.min(box.left, window.innerWidth - 160) + 'px';
   $('server-menu').style.top = box.bottom + 6 + 'px';

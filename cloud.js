@@ -184,3 +184,64 @@ setInterval(cloudCollect, 15000);
 function cloudDrop(code) {
   if (NAME_SERVER) signedAsk('drop', { code }).catch(() => {});
 }
+
+// ---------- public servers ----------
+// Nothing is listed unless its owner chooses to make it public.
+let publicServers = [];
+
+async function setPublic(server, open) {
+  status(open ? 'Listing your server...' : 'Removing it from the list...');
+  try {
+    if (open && !await backupNow(server)) throw new Error('no copy');
+    if (!(await signedAsk('list', { code: server.code, open })).ok) throw new Error('refused');
+    server.public = open;
+    save('servers', servers);
+    status(open ? (server.title || 'Your server') + ' is now public. Anyone using Rosetta can join it.' : 'It is no longer in the public list.');
+  } catch {
+    status('Could not change that. Check that your Cloudflare Worker has the newest names-worker.js.');
+  }
+}
+
+function renderPublic() {
+  const words = $('public-search').value.trim().toLowerCase();
+  const found = publicServers.filter(s => s.title.toLowerCase().includes(words));
+  $('public-list').replaceChildren(...found.map(s => {
+    const row = el('div', '', 'row'), info = el('div', '', 'info');
+    const known = servers.find(x => x.code === s.code);
+    info.append(el('b', s.title), el('div', s.members + (s.members === 1 ? ' member' : ' members'), 'dim'));
+    row.append(picture({ avatar: s.icon, name: s.title }), info, el('button', known ? 'Open' : 'Join', '', () => {
+      $('public').close();
+      stopLookup();
+      open(known || { code: s.code, hosted: false, title: s.title });
+    }));
+    return row;
+  }));
+  $('public-note').textContent = found.length ? '' : words ? 'No server has that name.' : 'No public servers yet.';
+}
+
+async function showPublic() {
+  publicServers = [];
+  $('public-search').value = '';
+  $('public-list').replaceChildren();
+  $('public-note').textContent = 'Loading...';
+  $('public').showModal();
+  try {
+    const { servers: list } = await askNames('/public');
+    publicServers = list.filter(s => /^[A-Z0-9]{8}$/.test(s.code)).map(s => ({
+      code: s.code, title: clean(s.title, 40) || s.code, icon: cleanAvatar(s.icon), members: Number(s.members) || 0 }));
+    renderPublic();
+  } catch {
+    $('public-note').textContent = 'Could not load the list. Try again in a moment.';
+  }
+}
+
+$('discover').onclick = showPublic;
+$('public-search').oninput = renderPublic;
+$('public-close').onclick = () => $('public').close();
+$('public').onclick = e => { if (e.target === $('public')) { const b = $('public').getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) $('public').close(); } };
+$('server-public').onclick = e => {
+  e.stopPropagation();
+  const server = menuServer;
+  closeServerMenu();
+  if (server) setPublic(server, !server.public);
+};
