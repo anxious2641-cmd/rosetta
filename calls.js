@@ -29,6 +29,7 @@ function endCall(message = '', tell = true) {
   pm = null;
   clearTimeout(old.timeout);
   clearInterval(old.ring);
+  old.tone?.pause();
   clearInterval(old.check);
   if (tell) signal(old.key, old.phase === 'incoming' ? 'decline' : 'end');
   old.call?.close();
@@ -64,6 +65,12 @@ async function startCall(key) {
   if (mic) await $('voice').onclick();  // leave the server's voice channel first
   const current = newCall(key, 'ringing');
   renderCall();
+  // What you hear while their end is ringing.
+  const tone = current.tone = new Audio('calling.mp3');
+  useSpeaker(tone);
+  const play = () => { tone.currentTime = 0; tone.play().catch(() => {}); };
+  play();
+  current.ring = setInterval(play, 3000);
   if (await openCallMic(current)) signal(key, 'ring');
 }
 
@@ -78,6 +85,8 @@ async function acceptCall() {
 }
 
 function attachCall(current, call) {
+  clearInterval(current.ring);  // answered: stop the calling sound
+  current.tone?.pause();
   current.call = call;
   current.phase = 'connecting';
   const audio = current.audio = new Audio();

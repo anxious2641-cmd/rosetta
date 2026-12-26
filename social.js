@@ -228,6 +228,14 @@ function addMessage(chat, message) {
   return true;
 }
 
+// For private messages, group chats and friend requests. Quiet on Do not disturb.
+let notifiedAt = 0;
+function notifySound() {
+  if (cleanPresence(myPresence()) === 'dnd' || Date.now() - notifiedAt < 1000) return;  // a batch dings once
+  notifiedAt = Date.now();
+  playSound('notify');
+}
+
 function incomingMessage(chat, from, data) {
   const m = data.message;
   const text = clean(m?.text, 1000), picture = cleanImage(data.picture);
@@ -236,7 +244,7 @@ function incomingMessage(chat, from, data) {
   if (m.reply) message.reply = cleanReply(m.reply);
   if (social.chats[chat]?.some(x => x.id === message.id)) return;
   if (picture) message.image = keepPicture(picture);
-  addMessage(chat, message);
+  if (addMessage(chat, message) && from !== me.key) notifySound();
 }
 
 function learnGroup(from, group) {
@@ -286,7 +294,10 @@ function receiveSocial(key, conn, msg) {
     if (!person && pending >= 50) return;
     person ||= social.people[key] = { ...conn.profile };
     if (person.status === 'out') { person.status = 'friend'; queueFor(key, { type: 'accept' }); }
-    else if (person.status !== 'friend') person.status = 'in';
+    else if (person.status !== 'friend') {
+      if (person.status !== 'in') notifySound();
+      person.status = 'in';
+    }
     social.unread.requests = 1;
   } else if (data.type === 'accept') {
     if (person?.status !== 'out' && person?.status !== 'friend') return;
@@ -344,6 +355,7 @@ function takeMail(item) {
     person = social.people[key] = { username, name: clean(item.name, 30) || username, avatar: cleanAvatar(item.avatar), ...links.get(key)?.profile };
     person.status = 'in';
     social.unread.requests = 1;
+    notifySound();
   } else if (person.status === 'out') {
     person.status = 'friend';  // you asked each other
     queueFor(key, { type: 'accept' });
@@ -351,6 +363,7 @@ function takeMail(item) {
   } else if (person.status === 'friend') {
     mailTo(key, 'accept');  // they lost track of the friendship
   } else {
+    if (person.status !== 'in') notifySound();
     person.status = 'in';
     social.unread.requests = 1;
   }
