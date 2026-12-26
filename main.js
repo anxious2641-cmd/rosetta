@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, session, shell, systemPreferences } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { update, publisherKey } = require('./updater');
+const { update, publisherKey, badgeStore } = require('./updater');
 const icon = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 app.setAppUserModelId('rosetta.app');  // lets Windows show this app's own taskbar icon
 
@@ -89,18 +89,16 @@ ipcMain.handle('remove-account', async (event, slot) => {
   writeAccounts(accounts);
 });
 
-// Badges. Only the publisher's computer (the one holding the signing key) may change them.
-const badgeFile = path.join(__dirname, 'badges.json');
-ipcMain.handle('read-badges', () => { try { return JSON.parse(fs.readFileSync(badgeFile, 'utf8')); } catch { return null; } });
+// Badges. Anyone can pass them on; only the publisher's computer can sign new ones.
+const badges = badgeStore(__dirname, app.getPath('userData'));
+ipcMain.handle('read-badges', () => badges.read());
+ipcMain.handle('offer-badges', (event, signed) => badges.offer(signed));
 ipcMain.handle('is-publisher', () => fs.existsSync(publisherKey));
 ipcMain.handle('save-badges', (event, book) => {
-  if (!fs.existsSync(publisherKey)) return false;
-  try {
-    fs.writeFileSync(badgeFile, JSON.stringify(book, null, 2));
-    return true;
-  } catch {
-    return false;
-  }
+  try { return badges.save(book); } catch { return null; }
+});
+ipcMain.handle('version', () => {
+  try { return Number(fs.readFileSync(path.join(__dirname, 'installed-version.txt'), 'utf8')) || 0; } catch { return 0; }
 });
 
 app.whenReady().then(async () => {

@@ -154,6 +154,7 @@ function takeReply() {
 // Badges live in badges.json. Only the publisher's copy can change it, and it reaches
 // everyone else inside a signed update.
 let badgeBook = { badges: [], given: {} }, publisher = false;
+let signedBadges = null;  // the publisher's signed copy, passed on to others
 function cleanBook(book) {
   const badges = (Array.isArray(book?.badges) ? book.badges : []).slice(0, 50)
     .map(b => ({ id: clean(b.id, 20), name: clean(b.name, 20), emoji: clean(b.emoji, 8), color: cleanHex(b.color) || '#8b7cf6' }))
@@ -175,9 +176,26 @@ function badgeChip(badge, short) {
 }
 function saveBook() {
   badgeBook = cleanBook(badgeBook);
-  window.rosetta?.saveBadges(badgeBook).then(ok => { if (!ok) status('Could not save that badge.'); });
+  window.rosetta?.saveBadges(badgeBook).then(saved => {
+    if (!saved) return status('Could not save that badge.');
+    useBadges(saved);
+  });
   renderCard();
   render();
+}
+// A newer list: show it, and pass it on to friends and the open server.
+function useBadges(found) {
+  if (!found) return;
+  badgeBook = cleanBook(found.book);
+  signedBadges = found.signed;
+  if (typeof links === 'object') links.forEach(conn => conn.send({ type: 'badges', signed: signedBadges }));
+  request({ type: 'badges', signed: signedBadges });
+  renderCard();
+  render();
+}
+async function offeredBadges(signed) {
+  if (!signed || signed.payload === signedBadges?.payload) return;
+  useBadges(await window.rosetta?.offerBadges?.(signed));
 }
 
 // ---------- the profile card's buttons ----------
@@ -808,7 +826,7 @@ function render() {
   }));
   animate('servers', servers.map(s => s.code));
   if (view === 'dm') return renderSocial();
-  if ($('social')) $('social').hidden = $('chat-head').hidden = true;
+  if ($('social')) $('social').hidden = $('chat-head').hidden = $('dm-profile').hidden = true;
   if (typeof renderBadge === 'function' && typeof social === 'object') renderBadge();
   $('inside').hidden = $('send').hidden = $('online').hidden = !state;
   $('voice-controls').hidden = !state || !mic;
@@ -923,7 +941,7 @@ function publish() {
   current.icon = current.data.icon || '';
   current.invite = current.data.invite || '';
   save('servers', servers);
-  const snapshot = { type: 'state', invite: current.invite, voiceIds, voiceUsers: voiceIds.map(id => id === peer.id ? publicId(userId) : members.get(id)?.user), icon: current.icon, channels: state.channels, voice: voiceIds.map(nameOf), online: everyone().filter(id => id === peer.id || members.get(id)?.profile).map(profileOf), profiles: current.data.profiles || {}, voiceName: current.data.voiceName || 'Voice', title: current.title };
+  const snapshot = { type: 'state', invite: current.invite, voiceIds, badges: signedBadges, voiceUsers: voiceIds.map(id => id === peer.id ? publicId(userId) : members.get(id)?.user), icon: current.icon, channels: state.channels, voice: voiceIds.map(nameOf), online: everyone().filter(id => id === peer.id || members.get(id)?.profile).map(profileOf), profiles: current.data.profiles || {}, voiceName: current.data.voiceName || 'Voice', title: current.title };
   everyone().forEach(id => send(id, snapshot));
 }
 
@@ -986,6 +1004,9 @@ function handle(from, msg) {
     // The owner can delete anything; others only their own.
     if (from !== peer.id && !(author && author === members.get(from)?.user)) return;
     dropImages(channel.messages.splice(i, 1));
+  } else if (msg.type === 'badges') {
+    if (from !== peer.id) offeredBadges(msg.signed);
+    return;
   } else if (msg.type === 'getSong') {
     return relaySong(from, msg.id);
   } else if (msg.type === 'song') {
@@ -1043,6 +1064,7 @@ function receive(msg) {
     if (!isHost) save('servers', servers);
     status('');
     voiceSounds(msg.voiceIds || []);
+    offeredBadges(msg.badges);
     render();
     checkProofs([...state.online, ...Object.values(state.profiles)]);
   } else if (msg.type === 'username') {
@@ -1051,6 +1073,7 @@ function receive(msg) {
     serverUsername = msg.held;
     myUser = msg.you;
     proveIdentity();
+    if (signedBadges && !isHost) request({ type: 'badges', signed: signedBadges });
     renderMe();
     render();
     if (note) status(note);
@@ -1288,6 +1311,9 @@ $('banner-file').onchange = async () => {
 };
 $('settings-button').onclick = () => {
   $('settings').showModal();
+  window.rosetta?.version?.().then(v => {
+    $('app-version').textContent = v ? 'Version: ' + new Date(v).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  });
   renderBlocked();
   renderAccounts();
   listDevices();
@@ -1614,8 +1640,8 @@ $('badge-form').onsubmit = e => {
 $('card').addEventListener('close', () => { cardProfile = null; });
 window.rosetta?.nameAccount?.(myName());
 Promise.all([window.rosetta?.readBadges?.(), window.rosetta?.isPublisher?.()]).then(([book, mine]) => {
-  badgeBook = cleanBook(book);
   publisher = !!mine;
+  useBadges(book);
   render();
 });
 

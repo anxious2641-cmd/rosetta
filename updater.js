@@ -56,4 +56,56 @@ async function update(dir) {
   return changed.length > 0;
 }
 
-module.exports = { update, publisherKey, allowed, sha256 };
+// ---------- badges ----------
+// Signed with the publisher's key, so they can safely be passed from app to app.
+// Only the publisher can make ones that other people will accept.
+const json = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+
+function badgeStore(dir, dataDir) {
+  const shipped = path.join(dir, 'badges.json');               // arrives with updates
+  const received = path.join(dataDir, 'badges-received.json');  // arrives from other people
+
+  // Returns { book, signed, time } if the signature is the publisher's, or null.
+  function open(signed) {
+    try {
+      const config = json(path.join(dir, 'update-config.json'));
+      if (!config || String(signed.payload).length > 300000) return null;
+      const payload = Buffer.from(signed.payload, 'base64');
+      if (!crypto.verify(null, Buffer.concat([Buffer.from('badges:'), payload]), config.publicKey, Buffer.from(signed.signature, 'base64'))) return null;
+      const { time, badges, given } = JSON.parse(payload);
+      return { time, book: { badges, given }, signed: { payload: signed.payload, signature: signed.signature } };
+    } catch {
+      return null;
+    }
+  }
+
+  function save(book) {
+    if (!fs.existsSync(publisherKey)) return null;
+    const payload = Buffer.from(JSON.stringify({ time: Date.now(), badges: book.badges, given: book.given }));
+    const signature = crypto.sign(null, Buffer.concat([Buffer.from('badges:'), payload]), fs.readFileSync(publisherKey));
+    const signed = { payload: payload.toString('base64'), signature: signature.toString('base64') };
+    fs.writeFileSync(shipped, JSON.stringify(signed));
+    return open(signed);
+  }
+
+  // The newest badge list this computer has.
+  function read() {
+    const found = [open(json(shipped)), open(json(received))].filter(Boolean).sort((a, b) => b.time - a.time);
+    if (found[0]) return found[0];
+    // Badges made before they were signed: the publisher's app signs them now.
+    const old = json(shipped);
+    return old?.badges?.length ? save(old) : null;
+  }
+
+  // A list from someone else. Kept only if it's genuine and newer than ours.
+  function offer(signed) {
+    const theirs = open(signed);
+    if (!theirs || theirs.time <= (read()?.time || 0)) return null;
+    fs.writeFileSync(received, JSON.stringify(theirs.signed));
+    return theirs;
+  }
+
+  return { read, save, offer };
+}
+
+module.exports = { update, publisherKey, allowed, sha256, badgeStore };

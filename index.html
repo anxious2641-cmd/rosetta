@@ -213,6 +213,17 @@
   #account-list .row > span:first-child, #blocked-list .row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #account-add { margin-top: 4px; }
   dialog#settings { max-height: calc(100vh - 60px); }
+  body > #dm-profile { grid-area: 2 / 3; width: 260px; padding: 0 0 10px; gap: 0; overflow-x: hidden; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--line) 60%, transparent); animation: enter .25s ease-out; }
+  #side-banner { height: 100px; flex: none; background: var(--line) center / cover; background-image: var(--banner, var(--gradient)); }
+  #side-picture { position: relative; align-self: flex-start; flex: none; margin: -44px 0 0 12px; border: 5px solid var(--popup); border-radius: 50%; background: var(--popup); }
+  #side-picture .avatar { display: grid; width: 74px; height: 74px; font-size: 28px; }
+  #side-picture .presence { position: absolute; right: -2px; bottom: 0; width: 20px; height: 20px; border: 4px solid var(--popup); }
+  .side-body { padding: 8px 14px; overflow-wrap: anywhere; }
+  .side-body #side-name { font-size: 1.4em; }
+  .side-body h4 { margin: 14px 0 4px; }
+  #side-about { white-space: pre-wrap; }
+  #side-full { width: auto; flex: none; margin: auto 12px 0; background: var(--button); }
+  @media (max-width: 760px) { body > #dm-profile { display: none; } }
   #presence button { padding: 7px 4px; }
   #presence button.on { background: var(--hover); outline: 2px solid var(--accent); font-weight: 600; }
   /* No highlighting or dragging the interface; text boxes still work normally. */
@@ -353,6 +364,7 @@
       </div>
       <h4>Blocked people</h4>
       <div id="blocked-list"></div>
+      <div id="app-version" class="dim"></div>
       <button id="settings-close">Done</button>
   </dialog>
   <dialog id="profile" class="card">
@@ -456,6 +468,21 @@
       <button type="button" id="title-cancel">Cancel</button>
     </form>
   </dialog>
+  <aside id="dm-profile" hidden>
+    <div id="side-banner" class="banner"></div>
+    <div id="side-picture"></div>
+    <div class="side-body">
+      <b id="side-name"></b>
+      <div id="side-username" class="dim"></div>
+      <div id="side-badges" class="row wrap"></div>
+      <div id="side-status" class="dim"></div>
+      <h4 id="side-about-title">About me</h4>
+      <div id="side-about"></div>
+      <h4>Member since</h4>
+      <div id="side-since"></div>
+    </div>
+    <button id="side-full">View Full Profile</button>
+  </aside>
   <aside id="online" hidden>
     <h4 id="online-count"></h4>
     <div id="online-names"></div>

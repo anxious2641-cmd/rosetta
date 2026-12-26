@@ -134,6 +134,7 @@ function linked(key, conn, dialed) {
   links.set(key, conn);
   if (dialed) dialing.delete(dialed);
   conn.send({ type: 'profile', ...myProfile() });
+  if (signedBadges) conn.send({ type: 'badges', signed: signedBadges });
   if (dialed && wanted.has(dialed)) delete social.removed[key];
   if (social.removed[key]) conn.send({ type: 'unfriend' });
   // Adding someone by username: now that we know who they are, send the request.
@@ -249,6 +250,7 @@ function receiveSocial(key, conn, msg) {
     return view === 'dm' && render();
   }
   if (msg.type === 'call') return receiveCall(key, msg);
+  if (msg.type === 'badges') return offeredBadges(msg.signed);
   if (msg.type === 'unfriend') {
     if (['friend', 'in'].includes(social.people[key]?.status)) removeFriend(key, false);
     return;
@@ -427,6 +429,24 @@ function renderBadge() {
   $('dm-button').classList.toggle('on', view === 'dm');
 }
 
+// The friend you're chatting with, down the right-hand side.
+function renderSidePanel() {
+  const show = isFriend(chatId);
+  $('dm-profile').hidden = !show;
+  if (!show) return;
+  const profile = liveProfile(chatId), state = cleanPresence(profile.presence);
+  setBanner('side-banner', profile.banner);
+  $('side-picture').replaceChildren(picture(profile), el('span', '', 'presence ' + state));
+  $('side-name').textContent = profile.name;
+  $('side-username').textContent = profile.username ? '@' + profile.username : '';
+  $('side-badges').replaceChildren(...badgesFor(chatId).map(b => badgeChip(b)));
+  $('side-status').replaceChildren(presenceName[state], lastActive(profile));
+  $('side-about').textContent = clean(profile.about, 200);
+  $('side-about-title').hidden = !$('side-about').textContent;
+  $('side-since').textContent = showDate(profile.since);
+  paintCard($('dm-profile'), profile.colors);
+}
+
 function renderSocial() {
   $('social').hidden = false;
   $('inside').hidden = $('title-bar').hidden = true;
@@ -456,6 +476,7 @@ function renderSocial() {
     $('call-start').disabled = !links.has(chatId);
   }
   $('online').hidden = !group;
+  renderSidePanel();
   if (group) {
     $('online-count').textContent = 'Members: ' + group.members.length;
     $('online-names').replaceChildren(...group.members.map(key => {
@@ -526,6 +547,7 @@ $('new-group').onclick = () => {
   $('group-dialog').showModal();
 };
 $('chat-name').onclick = () => showCard(liveProfile(chatId));
+$('side-full').onclick = () => showCard(liveProfile(chatId));
 $('group-cancel').onclick = () => $('group-dialog').close();
 $('group-form').onsubmit = e => {
   e.preventDefault();
