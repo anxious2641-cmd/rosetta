@@ -1772,7 +1772,7 @@ function applyTheme(name) {
     const v = style.getPropertyValue(name).trim();
     return v.length === 4 ? '#' + [...v.slice(1)].map(c => c + c).join('') : v;
   };
-  window.rosetta?.titleBar(color('--void'), color('--text'));
+  window.rosetta?.titleBar(color('--bar'), color('--bar-icon'));
 }
 $('theme-select').onchange = () => { save('theme', $('theme-select').value); applyTheme($('theme-select').value); };
 applyTheme(load('theme', 'grey'));

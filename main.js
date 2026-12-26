@@ -141,7 +141,7 @@ app.whenReady().then(async () => {
   // On Windows the app draws its own top bar so it can follow the theme.
   const ownBar = process.platform === 'win32';
   const win = new BrowserWindow({ width: 420, height: 560, autoHideMenuBar: true, icon,
-    ...(ownBar && { titleBarStyle: 'hidden', titleBarOverlay: { color: '#1a1a1d', symbolColor: '#dddddd', height: 32 } }),
+    ...(ownBar && { titleBarStyle: 'hidden', titleBarOverlay: { color: '#121214', symbolColor: '#abacb2', height: 32 } }),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, ...(partition && { partition }) } });
   ipcMain.on('title-bar', (event, color, symbolColor) => {
     const hex = /^#[0-9a-f]{6}$/i;
