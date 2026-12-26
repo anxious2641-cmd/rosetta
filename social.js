@@ -309,7 +309,94 @@ function receiveSocial(key, conn, msg) {
 }
 
 // ---------- actions ----------
-function addFriend() {
+// ---------- mail: friend requests for people who are offline ----------
+async function sendMail(path, message) {
+  await identity;
+  const data = JSON.stringify({ action: path, time: Date.now(), ...message });
+  const sig = await crypto.subtle.sign(signing, me.privateKey, new TextEncoder().encode(data));
+  return askNames('/' + path, { data, ...me.pub, sig: btoa(String.fromCharCode(...new Uint8Array(sig))) });
+}
+async function mailTo(key, kind) {
+  const username = social.people[key]?.username;
+  if (!NAME_SERVER || !username || (await ownerOf(username)) !== key) return false;
+  try {
+    return !!(await sendMail('send', { to: username, kind, name: myName(), avatar })).ok;
+  } catch {
+    return false;
+  }
+}
+
+function takeMail(item) {
+  const key = clean(item.key, 130), username = cleanUser(item.username);
+  if (!key || !username || key === me.key || isBlockedKey(key)) return;
+  let person = social.people[key];
+  if (item.kind === 'accept') {
+    if (person?.status !== 'out') return;
+    person.status = 'friend';
+    status(person.name + ' accepted your friend request.');
+    return dial(person.username, key);
+  }
+  if (item.kind !== 'request') return;
+  delete social.removed[key];
+  if (!person) {
+    if (Object.values(social.people).filter(p => p.status === 'in').length >= 50) return;
+    person = social.people[key] = { username, name: clean(item.name, 30) || username, avatar: cleanAvatar(item.avatar), ...links.get(key)?.profile };
+    person.status = 'in';
+    social.unread.requests = 1;
+  } else if (person.status === 'out') {
+    person.status = 'friend';  // you asked each other
+    queueFor(key, { type: 'accept' });
+    mailTo(key, 'accept');
+  } else if (person.status === 'friend') {
+    mailTo(key, 'accept');  // they lost track of the friendship
+  } else {
+    person.status = 'in';
+    social.unread.requests = 1;
+  }
+}
+
+let checkingMail = false;
+async function checkMail() {
+  if (!NAME_SERVER || !ownedName || checkingMail) return;
+  checkingMail = true;
+  try {
+    const items = (await sendMail('inbox', {})).mail;
+    if (Array.isArray(items) && items.length) {
+      items.forEach(takeMail);
+      saveSocial();
+      render();
+      await sendMail('inbox', { done: items.map(i => ({ key: i.key, time: i.time })) });
+    }
+  } catch {}  // offline, or the service isn't updated yet: try again later
+  checkingMail = false;
+}
+setInterval(checkMail, 45000);
+
+// Leaves a request with the name service. False if that person has to be online instead.
+async function requestByMail(username) {
+  if (!NAME_SERVER || !ownedName) return false;
+  owners.delete(username);
+  const key = await ownerOf(username);
+  if (!key || key === me.key) return false;
+  const person = social.people[key];
+  if (isBlockedKey(key)) status('Unblock them first.');
+  else if (person?.status === 'friend') status('You are already friends.');
+  else if (person?.status === 'in') accept(key);
+  else {
+    let sent = false;
+    try { sent = (await sendMail('send', { to: username, kind: 'request', name: myName(), avatar })).ok; } catch {}
+    if (!sent) return false;
+    delete social.removed[key];
+    social.people[key] = { username, name: username, ...person, status: 'out' };
+    saveSocial();
+    dial(username, key);  // fills in their profile if they're online now
+    status('Friend request sent to @' + username + '. They will get it when they open Rosetta.');
+    render();
+  }
+  return true;
+}
+
+async function addFriend() {
   const username = cleanUser($('friend-name').value);
   if (!username) return;
   if (!nodeName) return status('Set your own username first: click your name at the bottom left.');
@@ -317,6 +404,7 @@ function addFriend() {
   if (!node) return status('Still connecting. Try again in a moment.');
   $('friend-name').value = '';
   status('Looking for @' + username + '...');
+  if (await requestByMail(username)) return;
   wanted.set(username, true);
   const known = [...links].find(([key]) => social.people[key]?.username === username);
   if (known) return linked(known[0], known[1], username);
@@ -325,6 +413,7 @@ function addFriend() {
 }
 
 function accept(key) {
+  mailTo(key, 'accept');
   delete social.removed[key];
   social.people[key].status = 'friend';
   queueFor(key, { type: 'accept' });
@@ -333,6 +422,7 @@ function accept(key) {
 }
 
 function removeFriend(key, tell = true) {
+  if (social.people[key]?.status === 'out') mailTo(key, 'cancel');
   if (pm?.key === key) endCall();
   if (tell && ['friend', 'in'].includes(social.people[key]?.status)) {
     social.removed[key] = true;
@@ -534,6 +624,7 @@ async function attachPicture(row, id) {
 }
 
 $('dm-button').onclick = () => {
+  checkMail();
   view = 'dm';
   delete social.unread.requests;
   if (chatId) delete social.unread[chatId];

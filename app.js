@@ -215,6 +215,7 @@ let replyingTo = null;  // { chat, id, name, text, from }
 const chatKey = () => view === 'dm' ? 'dm|' + chatId : 'server|' + current?.code + '|' + channelId;
 const cleanReply = r => r && r.id ? { id: clean(r.id, 40), name: clean(r.name, 30), text: clean(r.text, 100), from: clean(r.from, 100) } : undefined;
 function showReplyBar() {
+  if ($('gif-panel') && !$('gif-panel').hidden && gifChat !== chatKey()) closeGifs();
   if (replyingTo && replyingTo.chat !== chatKey()) replyingTo = null;
   $('reply-bar').hidden = !replyingTo;
   if (replyingTo) $('reply-text').textContent = 'Replying to ' + replyingTo.name + ': ' + replyingTo.text;
@@ -1455,7 +1456,88 @@ $('picture').onchange = async () => {
   }
 };
 
-$('attach').onclick = () => $('image').click();
+// ---------- GIFs ----------
+const GIF_KEY = window.rosettaGifKey ?? '';  // a free key from developers.giphy.com turns on search
+let gifChat = '', gifTimer = 0, gifSearch = 0;
+function closeGifs() {
+  $('gif-panel').hidden = true;
+}
+async function findGifs() {
+  const words = $('gif-search').value.trim(), mine = ++gifSearch;
+  const note = text => { $('gif-note').textContent = text; };
+  note('Loading\u2026');
+  try {
+    const query = new URLSearchParams({ api_key: GIF_KEY, limit: '20', rating: 'pg-13', ...(words && { q: words }) });
+    const response = await fetch('https://api.giphy.com/v1/gifs/' + (words ? 'search' : 'trending') + '?' + query);
+    if (mine !== gifSearch) return;
+    if (!response.ok) return note(response.status === 429 ? 'Too many searches. Try again later.' : 'GIF search is not working right now.');
+    const { data } = await response.json();
+    if (mine !== gifSearch) return;
+    note(data.length ? '' : 'No GIFs found.');
+    $('gif-results').replaceChildren(...data.map(gif => {
+      const img = el('img', '');
+      img.src = gif.images.fixed_width_small.url;
+      img.alt = img.title = clean(gif.title, 80) || 'GIF';
+      img.onclick = () => sendGif(gif);
+      return img;
+    }));
+  } catch {
+    if (mine === gifSearch) note('Could not reach GIF search.');
+  }
+}
+// The GIF itself is sent, so the people you send it to don't contact GIPHY.
+async function sendGif(gif) {
+  const mine = peer, channel = channelId, chat = view === 'dm' ? chatId : null;
+  closeGifs();
+  status('Sending GIF\u2026');
+  try {
+    for (const version of ['fixed_width', 'fixed_width_downsampled', 'fixed_width_small']) {
+      const url = new URL(gif.images[version].url);
+      if (url.protocol !== 'https:' || !url.hostname.endsWith('.giphy.com')) continue;
+      const file = await (await fetch(url)).blob();
+      const data = cleanImage(await readFile(new Blob([file], { type: 'image/gif' })));
+      if (!data) continue;
+      status('');
+      return sendPicture(data, mine, channel, chat);
+    }
+    status('That GIF is too big to send.');
+  } catch {
+    status('Could not send that GIF.');
+  }
+}
+$('gif').onclick = () => {
+  if (!$('gif-panel').hidden) return closeGifs();
+  gifChat = chatKey();
+  $('gif-panel').hidden = false;
+  $('gif-search').hidden = $('gif-credit').hidden = !GIF_KEY;
+  $('gif-search').value = '';
+  $('gif-results').replaceChildren();
+  $('gif-note').textContent = GIF_KEY ? '' : 'GIF search needs a GIPHY key. You can still send your own GIF files.';
+  if (!GIF_KEY) return;
+  $('gif-search').focus();
+  findGifs();
+};
+$('gif-search').oninput = () => {
+  clearTimeout(gifTimer);
+  gifTimer = setTimeout(findGifs, 600);
+};
+$('gif-search').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
+$('gif-file').onclick = () => { closeGifs(); $('image').accept = 'image/gif'; $('image').click(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeGifs(); });
+document.addEventListener('mousedown', e => { if (!e.target.closest('#gif-panel, #gif')) closeGifs(); });
+
+function sendPicture(data, mine, channel, chat) {
+  if (chat) {
+    if (chat !== chatId) return;
+    sendToChat($('text').value, data, takeReply());
+  } else {
+    if (peer !== mine) return;
+    request({ type: 'message', channel, text: $('text').value, image: data, replyTo: takeReply()?.id });
+  }
+  $('text').value = '';
+}
+
+$('attach').onclick = () => { $('image').accept = 'image/png,image/jpeg,image/gif,image/webp'; $('image').click(); };
 $('image').onchange = async () => {
   const file = $('image').files[0];
   $('image').value = '';
@@ -1463,15 +1545,7 @@ $('image').onchange = async () => {
   const mine = peer, channel = channelId, chat = view === 'dm' ? chatId : null;
   try {
     const data = await prepareImage(file);
-    if (!data) return;
-    if (chat) {
-      if (chat !== chatId) return;
-      sendToChat($('text').value, data, takeReply());
-    } else {
-      if (peer !== mine) return;
-      request({ type: 'message', channel, text: $('text').value, image: data, replyTo: takeReply()?.id });
-    }
-    $('text').value = '';
+    if (data) sendPicture(data, mine, channel, chat);
   } catch {
     status('Could not read that image.');
   }

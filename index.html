@@ -236,6 +236,15 @@
   #side-about { white-space: pre-wrap; }
   #side-full { width: auto; flex: none; margin: auto 12px 0; background: var(--button); }
   @media (max-width: 760px) { body > #dm-profile { display: none; } }
+  body > main { position: relative; }
+  #send #gif { width: 48px; flex: none; font-weight: 700; background: var(--button); }
+  #gif-panel { position: absolute; right: 14px; bottom: 62px; z-index: 5; width: min(340px, calc(100% - 28px)); max-height: calc(100% - 80px); display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--popup); box-shadow: 0 14px 34px rgba(0, 0, 0, .4); animation: enter .2s ease-out; }
+  #gif-results { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; overflow-y: auto; min-height: 0; }
+  #gif-results:empty { display: none; }
+  #gif-results img { width: 100%; height: 100px; object-fit: cover; border-radius: 8px; cursor: pointer; }
+  #gif-results img:hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+  #gif-file { flex: none; }
+  #gif-credit { text-align: right; }
   #presence button { padding: 7px 4px; }
   #presence button.on { background: var(--hover); outline: 2px solid var(--accent); font-weight: 600; }
   /* No highlighting or dragging the interface; text boxes still work normally. */
@@ -328,6 +337,13 @@
     </div>
     <p id="status"></p>
     <div id="messages"></div>
+    <div id="gif-panel" hidden>
+      <input id="gif-search" placeholder="Search GIFs" maxlength="50" autocomplete="off">
+      <div id="gif-results"></div>
+      <div id="gif-note" class="dim"></div>
+      <button type="button" id="gif-file">Choose a GIF file</button>
+      <div id="gif-credit" class="dim">Powered by GIPHY</div>
+    </div>
     <div id="reply-bar" class="row" hidden>
       <span id="reply-text"></span>
       <button type="button" class="del" id="reply-cancel" title="Cancel reply">&#10005;</button>
@@ -338,6 +354,7 @@
       </button>
       <input id="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
       <input id="text" placeholder="Message" maxlength="1000" autocomplete="off">
+      <button type="button" id="gif" title="Send a GIF">GIF</button>
       <button>Send</button>
     </form>
   </main>
