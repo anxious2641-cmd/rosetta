@@ -43,7 +43,7 @@ const nameFor = key => key === me?.key ? myName() : social.people[key]?.name || 
 // ---------- connecting ----------
 async function startSocial() {
   await identity;
-  const username = cleanUser($('username').value);
+  const username = myUsername();
   if (username === nodeName && node) {
     links.forEach(conn => conn.send({ type: 'profile', ...myProfile() }));  // share changes with friends
     return;
@@ -107,6 +107,16 @@ function handshake(conn, expected, dialed) {
         const sig = Uint8Array.from(atob(msg.sig), c => c.charCodeAt(0));
         const ok = await crypto.subtle.verify(signing, publicKey, sig, bytes(nonce + '|' + conn.peer + '|' + node.id + '|' + fingerprint(conn.peerConnection?.remoteDescription)));
         if (!ok || (expected && key !== expected) || key === me.key) return conn.close();
+        // Adding by username: make sure this really is the person who owns it.
+        if (dialed && NAME_SERVER && wanted.has(dialed)) {
+          const owner = await ownerOf(dialed);
+          if (owner && owner !== key) {
+            wanted.delete(dialed);
+            dialing.delete(dialed);
+            status('Someone else is using @' + dialed + ' right now. Request not sent.');
+            return conn.close();
+          }
+        }
         verified = true;
         if (isBlockedKey(key)) return turnAway(conn);
         linked(key, conn, dialed);
@@ -438,7 +448,7 @@ function renderSidePanel() {
   setBanner('side-banner', profile.banner);
   $('side-picture').replaceChildren(picture(profile), el('span', '', 'presence ' + state));
   $('side-name').textContent = profile.name;
-  $('side-username').replaceChildren(profile.username ? '@' + profile.username : '', ...badgesFor(chatId).map(badgeIcon));
+  $('side-username').replaceChildren(shownUsername(profile) ? '@' + profile.username : '', ...badgesFor(chatId).map(badgeIcon));
   $('side-status').replaceChildren(presenceName[state], lastActive(profile));
   $('side-about').textContent = clean(profile.about, 200);
   $('side-about-title').hidden = !$('side-about').textContent;

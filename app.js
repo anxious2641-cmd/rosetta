@@ -49,6 +49,97 @@ const asOffline = profile => ({ ...profile, presence: 'offline', lastActive: 0 }
 let presence = cleanPresence(load('presence', 'online'));
 const myPresence = () => presence;
 
+// ---------- usernames ----------
+// The name service makes usernames unique across the whole app: the first person to
+// claim one owns it, even while offline. (The service's code is in names-worker.js.)
+const NAME_SERVER = window.rosettaNameServer ?? 'https://rosetta-names.rosetta-68e.workers.dev';
+let ownedName = cleanUser(load('ownedName', ''));
+const myUsername = () => NAME_SERVER ? ownedName : cleanUser($('username').value);
+const owners = new Map();  // username -> { key, at }
+
+async function askNames(path, body) {
+  const response = await fetch(NAME_SERVER + path, { signal: AbortSignal.timeout(8000), cache: 'no-store',
+    ...(body && { method: 'POST', body: JSON.stringify(body) }) });
+  if (!response.ok) throw new Error('name service ' + response.status);
+  return response.json();
+}
+// The key that owns a username: '' if unclaimed or the service can't be reached.
+async function ownerOf(username) {
+  const known = owners.get(username);
+  if (known && Date.now() - known.at < 5 * 60 * 1000) return known.key;
+  try {
+    const key = clean((await askNames('/owner?u=' + encodeURIComponent(username))).key || '', 130);
+    owners.set(username, { key, at: Date.now() });
+    return key;
+  } catch {
+    return known?.key || '';
+  }
+}
+const looking = new Set();
+// A username is only shown if this person is the one who owns it.
+function shownUsername(profile) {
+  const name = profile.username || '';
+  if (!NAME_SERVER || !name) return name;
+  const known = owners.get(name);
+  if ((!known || Date.now() - known.at >= 5 * 60 * 1000) && !looking.has(name)) {
+    looking.add(name);
+    ownerOf(name).then(() => { looking.delete(name); if (owners.has(name)) render(); });
+  }
+  const key = keyFor(profile);
+  if (!known?.key || known.key === key || (!key && name === ownedName)) return name;
+  return '';
+}
+
+async function signName(action, username) {
+  await identity;
+  const time = Date.now();
+  const sig = await crypto.subtle.sign(signing, me.privateKey, new TextEncoder().encode(['rosetta-name', action, username, time].join('|')));
+  return { username, ...me.pub, time, sig: btoa(String.fromCharCode(...new Uint8Array(sig))) };
+}
+function nameNote(text) {
+  $('username-note').textContent = text;
+  if (text) status(text);
+}
+// Claims whatever is in the username box. One at a time, so quick edits can't cross.
+let settling = Promise.resolve();
+function settleName(recheck) {
+  if (!NAME_SERVER) return settling;
+  return settling = settling.then(async () => {
+    const typed = cleanUser($('username').value);
+    if (typed === ownedName && !recheck) return;
+    const before = ownedName;
+    try {
+      if (!typed) {
+        await askNames('/release', await signName('release', ''));
+        ownedName = '';
+        nameNote('');
+      } else if ((await askNames('/claim', await signName('claim', typed))).ok) {
+        ownedName = typed;
+        owners.set(typed, { key: me.key, at: Date.now() });
+        nameNote('');
+      } else {
+        if (typed === ownedName) ownedName = '';  // no longer ours
+        $('username').value = ownedName;
+        nameNote('The username @' + typed + ' is taken. Choose another.');
+      }
+    } catch {
+      // Can't check: keep a name already claimed, but don't switch to a new one.
+      if (typed !== ownedName) {
+        if (ownedName) $('username').value = ownedName;
+        nameNote('Could not check that username right now. Try again in a moment.');
+        if (!ownedName) setTimeout(() => settleName(), 30000);
+      }
+    }
+    save('ownedName', ownedName);
+    save('username', $('username').value);
+    if (ownedName !== before) {
+      renderMe();
+      request(hello());
+      startSocial();
+    }
+  });
+}
+
 // ---------- who is who ----------
 // In a server, a person proves which identity is theirs by signing their id there.
 // Blocking and badges go by that identity, so nobody can borrow someone else's.
@@ -206,7 +297,7 @@ function renderCard() {
   const profile = cardProfile;
   if (!profile) return;
   const key = keyFor(profile) || (isOwn(profile) ? me?.key : ''), own = isOwn(profile);
-  $('card-username').replaceChildren(profile.username ? '@' + profile.username : '', ...badgesFor(key).map(badgeIcon));
+  $('card-username').replaceChildren(shownUsername(profile) ? '@' + profile.username : '', ...badgesFor(key).map(badgeIcon));
   const actions = [];
   if (!own) {
     if (key && isFriend(key)) actions.push(sureButton('Remove friend', 'Remove friend', () => { removeFriend(key); $('card').close(); }));
@@ -390,7 +481,7 @@ let awaySince = 0;  // when the window was minimized
 const cleanTime = v => Number.isFinite(v) && v > 0 ? v : 0;
 // Minimizing turns Online into Idle. A status you picked yourself stays.
 const autoIdle = () => awaySince && cleanPresence(myPresence()) === 'online';
-const myProfile = () => ({ presence: autoIdle() ? 'idle' : cleanPresence(myPresence()), lastActive: autoIdle() ? awaySince : 0, name: myName(), username: cleanUser($('username').value), avatar,
+const myProfile = () => ({ presence: autoIdle() ? 'idle' : cleanPresence(myPresence()), lastActive: autoIdle() ? awaySince : 0, name: myName(), username: myUsername(), avatar,
   banner, colors: myColors, song: mySong, about: clean($('about').value, 200), since });
 const hello = () => ({ type: 'hello', id: userId, ...myProfile(), ident: idents.get(current?.code + '|' + myUser) || '' });
 
@@ -423,7 +514,7 @@ setInterval(() => {
 function person(profile, text) {
   const row = el('div', '', 'row');
   const info = el('div', '');
-  info.append(el('b', profile.name), ' ', el('span', profile.username ? '@' + profile.username : '', 'dim'));
+  info.append(el('b', profile.name), ' ', el('span', shownUsername(profile) ? '@' + profile.username : '', 'dim'));
   info.querySelector('span.dim').after(...badgesFor(keyFor(profile)).map(badgeIcon));
   if (text !== undefined) info.append(el('div', text));
   else if (profile.presence) {
@@ -1220,6 +1311,7 @@ function profileChanged() {
   save('about', $('about').value);
   save('presence', myPresence());
   renderMe();
+  settleName();
   window.rosetta?.nameAccount?.(myName());
   request(hello());
 }

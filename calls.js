@@ -154,3 +154,4 @@ $('mic-select').addEventListener('change', async () => {
 });
 
 startSocial();  // connect only once the call functions exist
+settleName(true);  // confirm the username is still ours
