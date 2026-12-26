@@ -1595,6 +1595,7 @@ function openServerMenu(server, button) {
   action.className = '';
   $('server-public').hidden = !server.hosted || !NAME_SERVER;
   $('server-public').textContent = server.public ? 'Make private' : 'Make public';
+  $('server-listing').hidden = $('server-public').hidden || !server.public;
   const box = button.getBoundingClientRect();
   $('server-menu').style.left = Math.min(box.left, window.innerWidth - 160) + 'px';
   $('server-menu').style.top = box.bottom + 6 + 'px';

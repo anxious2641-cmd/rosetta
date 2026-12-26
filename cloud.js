@@ -117,6 +117,7 @@ function copyOf(server) {
   const data = server.data;
   const build = (count, avatars) => JSON.stringify({
     title: server.title, icon: data.icon || '', invite: data.invite || '', voiceName: data.voiceName || 'Voice',
+    about: data.about || '', banner: data.banner || '',
     channels: data.channels.map(c => ({ id: c.id, name: c.name, messages: c.messages.slice(-count).map(({ image, ...m }) =>
       image ? { ...m, text: (m.text + ' [attachment: shows when the owner is online]').trim() } : m) })),
     profiles: Object.fromEntries(Object.entries(data.profiles || {}).map(([user, p]) => [user,
@@ -187,49 +188,156 @@ function cloudDrop(code) {
 
 // ---------- public servers ----------
 // Nothing is listed unless its owner chooses to make it public.
-let publicServers = [];
+// Banners come from strangers, so only a plain small JPEG gets through.
+const cleanCover = v => cleanBanner(v) && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v) ? v : '';
+let publicServers = [], publicLoad = 0;
 
 async function setPublic(server, open) {
-  status(open ? 'Listing your server...' : 'Removing it from the list...');
+  status(open ? 'Saving your public page...' : 'Removing it from the list...');
   try {
     if (open && !await backupNow(server)) throw new Error('no copy');
-    if (!(await signedAsk('list', { code: server.code, open })).ok) throw new Error('refused');
+    const result = await signedAsk('list', { code: server.code, open });
+    if (!result.ok) throw new Error('refused');
     server.public = open;
     save('servers', servers);
-    status(open ? (server.title || 'Your server') + ' is now public. Anyone using Rosetta can join it.' : 'It is no longer in the public list.');
+    status(open ? (server.title || 'Your server') + ' is public. Anyone using Rosetta can join it.' : 'It is no longer in the public list.');
   } catch {
     status('Could not change that. Check that your Cloudflare Worker has the newest names-worker.js.');
   }
 }
 
+// ---------- the owner's public page ----------
+let listed = null, cover = '';
+
+function showCover() {
+  const image = el('img', '');
+  image.alt = '';
+  image.src = cover;
+  $('listing-cover').replaceChildren(...(cover ? [image] : []));
+  $('cover-clear').hidden = !cover;
+}
+
+function openListing(server) {
+  listed = server;
+  cover = cleanCover(server.data.banner);
+  $('listing-about').value = server.data.about || '';
+  $('listing-save').textContent = server.public ? 'Save' : 'Make public';
+  showCover();
+  $('listing').showModal();
+}
+
+// Cuts the middle out of a picture, in the shape of a banner.
+async function makeCover(file) {
+  const image = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = 480;
+  canvas.height = 200;
+  const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+  const w = image.width * scale, h = image.height * scale;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#222';
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+  for (const quality of [0.8, 0.65, 0.5, 0.35]) {
+    const made = cleanCover(canvas.toDataURL('image/jpeg', quality));
+    if (made) return made;
+  }
+  throw new Error('too detailed');
+}
+
+$('cover-pick').onclick = () => $('cover-file').click();
+$('cover-clear').onclick = () => { cover = ''; showCover(); };
+$('cover-file').onchange = async () => {
+  const file = $('cover-file').files[0];
+  $('cover-file').value = '';
+  if (!file) return;
+  try {
+    cover = await makeCover(file);
+    showCover();
+  } catch {
+    status('Could not read that picture.');
+  }
+};
+$('listing-cancel').onclick = () => $('listing').close();
+$('listing-form').onsubmit = e => {
+  e.preventDefault();
+  const server = listed;
+  $('listing').close();
+  if (!server || !servers.includes(server)) return;
+  server.data.about = clean($('listing-about').value, 120);
+  server.data.banner = cover;
+  save('servers', servers);
+  setPublic(server, true);
+};
+
+// ---------- browsing ----------
+function serverCard(s) {
+  const known = servers.find(x => x.code === s.code);
+  const go = () => {
+    $('public').close();
+    stopLookup();
+    open(known || { code: s.code, hosted: false, title: s.title });
+  };
+  const card = el('div', '', 'server-card'), top = el('div', '', 'cover');
+  if (s.banner) {
+    const image = el('img', '');
+    image.alt = '';
+    image.src = s.banner;
+    top.append(image);
+  } else {
+    // Servers without a banner each get their own colour.
+    const hue = 240 + [...s.code].reduce((n, c) => n + c.charCodeAt(0), 0) * 13 % 90;
+    top.style.background = `linear-gradient(135deg, hsl(${hue} 65% 34%), hsl(${hue + 35} 80% 62%))`;
+  }
+  const icon = el('div', '', 'server-icon'), info = el('div', '', 'info'), foot = el('div', '', 'foot');
+  icon.append(picture({ avatar: s.icon, name: s.title }));
+  info.append(el('b', s.title), el('div', s.about, 'about'));
+  foot.append(el('span', s.members + (s.members === 1 ? ' member' : ' members'), 'dim'), el('button', known ? 'Open' : 'Join', ''));
+  card.append(top, icon, info, foot);
+  card.onclick = go;
+  return card;
+}
+
 function renderPublic() {
   const words = $('public-search').value.trim().toLowerCase();
-  const found = publicServers.filter(s => s.title.toLowerCase().includes(words));
-  $('public-list').replaceChildren(...found.map(s => {
-    const row = el('div', '', 'row'), info = el('div', '', 'info');
-    const known = servers.find(x => x.code === s.code);
-    info.append(el('b', s.title), el('div', s.members + (s.members === 1 ? ' member' : ' members'), 'dim'));
-    row.append(picture({ avatar: s.icon, name: s.title }), info, el('button', known ? 'Open' : 'Join', '', () => {
-      $('public').close();
-      stopLookup();
-      open(known || { code: s.code, hosted: false, title: s.title });
+  const found = publicServers.filter(s => (s.title + ' ' + s.about).toLowerCase().includes(words));
+  $('public-heading').textContent = words ? 'Search results' : 'Popular servers';
+  $('public-list').replaceChildren(...found.map(serverCard));
+  $('public-note').textContent = found.length ? '' : words ? 'No server matches that.' : 'No public servers yet.';
+}
+
+// The banner and description are part of the saved copy of each server, which the Worker hands out.
+async function fillCards(list, load) {
+  for (let i = 0; i < list.length; i += 4) {
+    await Promise.all(list.slice(i, i + 4).map(async s => {
+      try {
+        const copy = JSON.parse((await signedAsk('server', { code: s.code })).snapshot);
+        s.about = clean(copy.about, 120);
+        s.banner = cleanCover(copy.banner);
+      } catch {}  // the card just stays plain
     }));
-    return row;
-  }));
-  $('public-note').textContent = found.length ? '' : words ? 'No server has that name.' : 'No public servers yet.';
+    if (load !== publicLoad || !$('public').open) return;
+    renderPublic();
+  }
 }
 
 async function showPublic() {
+  const load = ++publicLoad;
   publicServers = [];
   $('public-search').value = '';
+  $('public-heading').textContent = 'Popular servers';
   $('public-list').replaceChildren();
   $('public-note').textContent = 'Loading...';
   $('public').showModal();
+  $('public-scroll').scrollTop = 0;
   try {
     const { servers: list } = await askNames('/public');
     publicServers = list.filter(s => /^[A-Z0-9]{8}$/.test(s.code)).map(s => ({
-      code: s.code, title: clean(s.title, 40) || s.code, icon: cleanAvatar(s.icon), members: Number(s.members) || 0 }));
+      code: s.code, title: clean(s.title, 40) || s.code, icon: cleanAvatar(s.icon), members: Number(s.members) || 0,
+      about: clean(s.about, 120), banner: cleanCover(s.banner) }));
+    if (load !== publicLoad) return;
     renderPublic();
+    fillCards(publicServers.slice(0, 40), load);
   } catch {
     $('public-note').textContent = 'Could not load the list. Try again in a moment.';
   }
@@ -238,10 +346,17 @@ async function showPublic() {
 $('discover').onclick = showPublic;
 $('public-search').oninput = renderPublic;
 $('public-close').onclick = () => $('public').close();
-$('public').onclick = e => { if (e.target === $('public')) { const b = $('public').getBoundingClientRect(); if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) $('public').close(); } };
 $('server-public').onclick = e => {
   e.stopPropagation();
   const server = menuServer;
   closeServerMenu();
-  if (server) setPublic(server, !server.public);
+  if (!server) return;
+  if (server.public) setPublic(server, false);
+  else openListing(server);
+};
+$('server-listing').onclick = e => {
+  e.stopPropagation();
+  const server = menuServer;
+  closeServerMenu();
+  if (server) openListing(server);
 };
