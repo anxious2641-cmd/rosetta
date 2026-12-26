@@ -1311,7 +1311,7 @@ $('banner-file').onchange = async () => {
 $('settings-button').onclick = () => {
   $('settings').showModal();
   window.rosetta?.version?.().then(v => {
-    $('app-version').textContent = v ? 'Version: ' + new Date(v).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    $('app-version').textContent = v ? 'v.' + String(v).padStart(3, '0') : '';
   });
   renderBlocked();
   renderAccounts();

@@ -98,7 +98,7 @@ ipcMain.handle('save-badges', (event, book) => {
   try { return badges.save(book); } catch { return null; }
 });
 ipcMain.handle('version', () => {
-  try { return Number(fs.readFileSync(path.join(__dirname, 'installed-version.txt'), 'utf8')) || 0; } catch { return 0; }
+  try { return Number(fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8')) || 0; } catch { return 0; }
 });
 
 app.whenReady().then(async () => {

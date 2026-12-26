@@ -198,14 +198,22 @@
   .quote { border-left: 3px solid var(--accent); padding-left: 6px; margin: 2px 0; }
   .row.wrap { flex-wrap: wrap; }
   /* Badges sit beside usernames and galumph like a seal when hovered. */
-  .award { width: 30px; height: auto; margin-left: 5px; vertical-align: middle; transform-origin: 50% 100%; }
-  .award:hover { animation: galumph .7s ease-in-out infinite; }
+  .award { width: 30px; height: auto; margin-left: 5px; vertical-align: middle; transform-origin: 50% 60%; }
+  /* Plays once per hover: two slow hops, then a flip. */
+  .award:hover { animation: galumph 2.8s ease-in-out 1; }
   @keyframes galumph {
     0%, 100% { transform: translate(0, 0) rotate(0) scale(1, 1); }
-    18% { transform: translate(0, 1px) rotate(3deg) scale(1.15, .8); }
-    45% { transform: translate(2px, -6px) rotate(-13deg) scale(.9, 1.12); }
-    72% { transform: translate(4px, 0) rotate(9deg) scale(1.12, .84); }
-    86% { transform: translate(2px, -1px) rotate(-3deg) scale(.97, 1.05); }
+    8% { transform: translate(0, 1px) rotate(3deg) scale(1.15, .8); }
+    18% { transform: translate(1px, -6px) rotate(-12deg) scale(.9, 1.12); }
+    28% { transform: translate(2px, 0) rotate(8deg) scale(1.12, .84); }
+    36% { transform: translate(2px, 1px) rotate(2deg) scale(1.15, .8); }
+    46% { transform: translate(3px, -6px) rotate(-12deg) scale(.9, 1.12); }
+    56% { transform: translate(4px, 0) rotate(8deg) scale(1.12, .84); }
+    65% { transform: translate(3px, 1px) rotate(0) scale(1.18, .76); }
+    79% { transform: translate(2px, -14px) rotate(-180deg) scale(1, 1); }
+    91% { transform: translate(0, -1px) rotate(-360deg) scale(.95, 1.05); }
+    95% { transform: translate(0, 1px) rotate(-360deg) scale(1.12, .85); }
+    100% { transform: translate(0, 0) rotate(-360deg) scale(1, 1); }
   }
   #card-actions button { flex: 1; background: var(--button); }
   #card-actions button.red { background: var(--red); }
