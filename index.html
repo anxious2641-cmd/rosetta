@@ -197,18 +197,22 @@
   #reply-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--soft); }
   .quote { border-left: 3px solid var(--accent); padding-left: 6px; margin: 2px 0; }
   .row.wrap { flex-wrap: wrap; }
-  .chip { display: inline-block; margin: 6px 4px 0 0; padding: 2px 8px; border: 1px solid; border-radius: 9px; font-size: .9em; }
-  .chip.short { margin: 0 0 0 4px; padding: 0; border: 0; }
+  /* Badges sit beside usernames and galumph like a seal when hovered. */
+  .award { width: 30px; height: auto; margin-left: 5px; vertical-align: middle; transform-origin: 50% 100%; }
+  .award:hover { animation: galumph .7s ease-in-out infinite; }
+  @keyframes galumph {
+    0%, 100% { transform: translate(0, 0) rotate(0) scale(1, 1); }
+    18% { transform: translate(0, 1px) rotate(3deg) scale(1.15, .8); }
+    45% { transform: translate(2px, -6px) rotate(-13deg) scale(.9, 1.12); }
+    72% { transform: translate(4px, 0) rotate(9deg) scale(1.12, .84); }
+    86% { transform: translate(2px, -1px) rotate(-3deg) scale(.97, 1.05); }
+  }
   #card-actions button { flex: 1; background: var(--button); }
   #card-actions button.red { background: var(--red); }
   #card-actions:empty { display: none; }
-  #badge-toggles button { width: auto; }
+  #badge-toggles button { width: auto; margin-top: 6px; }
   #badge-toggles button.on { outline: 2px solid var(--accent); }
-  #badge-form { margin-top: 8px; }
-  #badge-form input { min-width: 0; }
-  #badge-emoji { width: 48px; flex: none; }
-  #badge-form input[type="color"] { width: 40px; height: 34px; flex: none; padding: 3px; }
-  #badge-form button { width: 60px; flex: none; }
+  #badge-toggles .award { margin: 0 6px 0 0; }
   #account-list .row, #blocked-list .row { justify-content: flex-end; margin: 4px 0; }
   #account-list .row > span:first-child, #blocked-list .row > span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   #account-add { margin-top: 4px; }
@@ -419,7 +423,6 @@
     <div class="body">
       <div class="names"><b id="card-name"></b><div id="card-username" class="dim"></div></div>
       <div id="card-activity"></div>
-      <div id="card-badges" class="row wrap"></div>
       <div id="card-song-note" class="dim"></div>
       <h4>About me</h4>
       <div id="card-about"></div>
@@ -430,12 +433,6 @@
         <h4>Give badges</h4>
         <div id="badge-hint" class="dim"></div>
         <div id="badge-toggles" class="row wrap"></div>
-        <form id="badge-form">
-          <input id="badge-emoji" maxlength="4" placeholder="&#11088;" aria-label="Badge emoji">
-          <input id="badge-name" maxlength="20" placeholder="New badge name">
-          <input id="badge-color" type="color" value="#8b7cf6" aria-label="Badge color">
-          <button>Give</button>
-        </form>
       </div>
     </div>
   </dialog>
@@ -474,7 +471,6 @@
     <div class="side-body">
       <b id="side-name"></b>
       <div id="side-username" class="dim"></div>
-      <div id="side-badges" class="row wrap"></div>
       <div id="side-status" class="dim"></div>
       <h4 id="side-about-title">About me</h4>
       <div id="side-about"></div>

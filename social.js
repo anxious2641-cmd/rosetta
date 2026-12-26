@@ -438,8 +438,7 @@ function renderSidePanel() {
   setBanner('side-banner', profile.banner);
   $('side-picture').replaceChildren(picture(profile), el('span', '', 'presence ' + state));
   $('side-name').textContent = profile.name;
-  $('side-username').textContent = profile.username ? '@' + profile.username : '';
-  $('side-badges').replaceChildren(...badgesFor(chatId).map(b => badgeChip(b)));
+  $('side-username').replaceChildren(profile.username ? '@' + profile.username : '', ...badgesFor(chatId).map(badgeIcon));
   $('side-status').replaceChildren(presenceName[state], lastActive(profile));
   $('side-about').textContent = clean(profile.about, 200);
   $('side-about-title').hidden = !$('side-about').textContent;
@@ -480,7 +479,7 @@ function renderSocial() {
   if (group) {
     $('online-count').textContent = 'Members: ' + group.members.length;
     $('online-names').replaceChildren(...group.members.map(key => {
-      const profile = key === me.key ? myProfile() : liveProfile(key);
+      const profile = key === me.key ? { ...myProfile(), key } : liveProfile(key);
       const row = person(profile);
       row.onclick = () => showCard(profile);
       return row;
@@ -494,7 +493,7 @@ function renderSocial() {
   const messages = (social.chats[chatId] || []).filter(m => !isBlockedKey(m.from));
   showReplyBar();
   $('messages').replaceChildren(...messages.map(m => {
-    const profile = m.from === me.key ? myProfile() : liveProfile(m.from);
+    const profile = m.from === me.key ? { ...myProfile(), key: me.key } : liveProfile(m.from);
     const row = person(profile, m.text);
     row.classList.add('message');
     row.children[0].onclick = () => showCard(profile);
