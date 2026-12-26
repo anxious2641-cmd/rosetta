@@ -617,11 +617,12 @@ function renderSocial() {
 }
 
 async function attachPicture(row, id) {
-  const img = el('img', '', 'shared');
-  img.alt = 'Shared image';
-  img.onload = () => { $('messages').scrollTop = $('messages').scrollHeight; };
-  row.children[1].append(img);
-  img.src = images.get(id) || await store('readonly', s => s.get(id)).catch(() => '') || '';
+  if (images.has(id)) return row.children[1].append(mediaFor(id, images.get(id)));
+  const spot = el('div', '');
+  row.children[1].append(spot);
+  const data = images.has(id) ? images.get(id) : await store('readonly', s => s.get(id)).catch(() => '');
+  if (data) { images.set(id, data); }
+  if (data) spot.replaceWith(mediaFor(id, data));
 }
 
 $('dm-button').onclick = () => {

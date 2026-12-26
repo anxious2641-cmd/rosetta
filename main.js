@@ -133,7 +133,7 @@ app.whenReady().then(async () => {
   const storage = partition ? session.fromPartition(partition) : session.defaultSession;
   // Allow the microphone only; deny every other permission.
   storage.setPermissionRequestHandler((wc, permission, callback, details) => {
-    if (permission === 'speaker-selection') return callback(true);
+    if (permission === 'speaker-selection' || permission === 'fullscreen') return callback(true);  // full screen is for videos
     callback(permission === 'media' && !(details.mediaTypes || []).includes('video'));
   });
   if (process.platform === 'darwin') await systemPreferences.askForMediaAccess('microphone');

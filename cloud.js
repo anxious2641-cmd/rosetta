@@ -91,7 +91,7 @@ function lookForOwner(server) {
 async function cloudRequest(msg) {
   if (msg.type !== 'message') return;
   const server = current, text = clean(msg.text, 1000);
-  if (msg.image) status('Pictures and GIFs can only be sent while the owner is online.');
+  if (msg.image) status('Pictures and videos can only be sent while the owner is online.');
   if (!text) return;
   try {
     const result = await signedAsk('post', { code: server.code, channel: msg.channel, text, replyTo: msg.replyTo, name: myName(), avatar, userId });
@@ -118,7 +118,7 @@ function copyOf(server) {
   const build = (count, avatars) => JSON.stringify({
     title: server.title, icon: data.icon || '', invite: data.invite || '', voiceName: data.voiceName || 'Voice',
     channels: data.channels.map(c => ({ id: c.id, name: c.name, messages: c.messages.slice(-count).map(({ image, ...m }) =>
-      image ? { ...m, text: (m.text + ' [picture: shows when the owner is online]').trim() } : m) })),
+      image ? { ...m, text: (m.text + ' [attachment: shows when the owner is online]').trim() } : m) })),
     profiles: Object.fromEntries(Object.entries(data.profiles || {}).map(([user, p]) => [user,
       { name: p.name, username: p.username, avatar: avatars ? p.avatar : '', user, ident: p.ident, colors: p.colors, about: p.about, since: p.since }])),
   });

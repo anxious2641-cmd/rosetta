@@ -222,7 +222,7 @@ function showReplyBar() {
 }
 function replyButton(m, name) {
   const button = el('button', '\u21a9', 'del', () => {
-    replyingTo = { chat: chatKey(), id: m.id, name, text: (m.text || 'Image').slice(0, 100), from: m.from || '' };
+    replyingTo = { chat: chatKey(), id: m.id, name, text: (m.text || 'Attachment').slice(0, 100), from: m.from || '' };
     showReplyBar();
     $('text').focus();
   });
@@ -663,7 +663,9 @@ const asked = new Set();
 let myUser = null, confirmingMessage = null;
 const BANNER_GIF = 11200000;  // about 8 MB
 const cleanGif = (v, max) => typeof v === 'string' && v.startsWith('data:image/gif;base64,') && v.length < max ? v : '';
-const cleanImage = v => typeof v === 'string' && v.startsWith('data:image/jpeg;base64,') && v.length < 400000 ? v : cleanGif(v, 4200000);
+// What can be attached to a message: a picture, a GIF or a short video.
+const cleanVideo = v => typeof v === 'string' && /^data:video\/(mp4|webm);base64,/.test(v) && v.length < 14000000 ? v : '';
+const cleanImage = v => typeof v === 'string' && v.startsWith('data:image/jpeg;base64,') && v.length < 1500000 ? v : cleanGif(v, 4200000) || cleanVideo(v);
 const cleanRef = v => /^ref:banner-[a-z0-9-]+$/.test(v) ? v : '';
 
 // GIFs are too big to pass around inside every update, so they are stored once and referred to.
@@ -705,7 +707,13 @@ async function prepareImage(file) {
     if (!data) status('GIFs must be under 3 MB.');
     return data;
   }
-  for (const size of [1000, 700, 500]) {
+  if (file.type.startsWith('video/')) {
+    const data = cleanVideo(await readFile(file));
+    if (!data) status('Videos must be MP4 or WebM, and under 10 MB.');
+    return data;
+  }
+  // Big enough that the writing in a screenshot stays readable.
+  for (const size of [1920, 1400, 1000, 700]) {
     const data = cleanImage(await shrink(file, size, false));
     if (data) return data;
   }
@@ -753,11 +761,7 @@ function messageRow(m) {
   if (m.image) {
     const data = images.get(m.image);
     if (data) {
-      const img = el('img', '', 'shared');
-      img.alt = 'Shared image';
-      img.onload = () => { $('messages').scrollTop = $('messages').scrollHeight; };
-      img.src = data;
-      row.children[1].append(img);
+      row.children[1].append(mediaFor(m.image, data));
     } else {
       row.children[1].append(el('div', 'Loading image...', 'dim'));
       if (!asked.has(m.image)) {
@@ -1552,19 +1556,21 @@ function sendPicture(data, mine, channel, chat) {
   $('text').value = '';
 }
 
-$('attach').onclick = () => { $('image').accept = 'image/png,image/jpeg,image/gif,image/webp'; $('image').click(); };
-$('image').onchange = async () => {
+$('attach').onclick = () => { $('image').accept = 'image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm'; $('image').click(); };
+$('image').onchange = () => {
   const file = $('image').files[0];
   $('image').value = '';
-  if (!file) return;
+  if (file) sendFile(file);
+};
+async function sendFile(file) {
   const mine = peer, channel = channelId, chat = view === 'dm' ? chatId : null;
   try {
     const data = await prepareImage(file);
     if (data) sendPicture(data, mine, channel, chat);
   } catch {
-    status('Could not read that image.');
+    status('Could not read that file.');
   }
-};
+}
 
 $('icon-pick').onclick = () => $('icon-file').click();
 $('icon-clear').onclick = () => { request({ type: 'icon', icon: '' }); $('title-dialog').close(); };
