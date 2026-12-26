@@ -259,10 +259,12 @@ function cleanBook(book) {
   }
   return { badges: [], given };
 }
-const badgesFor = key => (key && badgeBook.given[key] || []).map(id => BADGES[id]);
+// Not in BADGES, so it can't be handed out: it follows admin rights, which only the ban service knows.
+const STAFF_BADGE = { name: 'Admin', staff: true, image: 'data:image/png;base64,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' };
+const badgesFor = key => [...(key && badgeBook.given[key] || []).map(id => BADGES[id]), ...(isStaff(key) ? [STAFF_BADGE] : [])];
 // The picture sits beside a username; hovering shows its name and it galumphs.
 function badgeIcon(badge) {
-  const img = el('img', '', 'award');
+  const img = el('img', '', badge.staff ? 'award staff' : 'award');
   img.src = badge.image;
   img.alt = img.title = badge.name;
   return img;
@@ -860,12 +862,15 @@ function join(code) {
     // Added to the list only after it actually connects.
     open(servers.find(s => s.code === real) || { code: real, hosted: false });
   };
-  const missing = () => {
+  const missing = async () => {
     if (lookup !== finder) return;
+    const away = await findAway(key);  // the owner may just be away
+    if (lookup !== finder) return;
+    if (away) return found(away);
     // Servers without a custom code are reached by their original 8-character code.
     if (/^[A-Z0-9]{8}$/.test(key)) return found(key);
     stopLookup();
-    status('No server found with that code, or its owner is offline.');
+    status('No server found with that code.');
   };
   finder.on('error', missing);
   finder.on('open', () => {
@@ -949,7 +954,8 @@ function render() {
   showReplyBar();
   muteBlocked();
   $('messages').scrollTop = $('messages').scrollHeight;
-  $('join-voice').hidden = !!mic;
+  $('join-voice').hidden = !!mic || cloud;  // voice needs the owner's app
+  $('add-channel').hidden = cloud;
   $('voice').innerHTML = LEAVE_ICON;
   $('mute').hidden = !mic;
   $('voice-title').textContent = state.voiceName + ' ' + state.voice.length + '/' + VOICE_LIMIT;
@@ -967,7 +973,10 @@ function forget(server) {
 
 function remove(server) {
   forget(server);
-  if (server.hosted) server.data.channels.forEach(c => dropImages(c.messages));
+  if (server.hosted) {
+    server.data.channels.forEach(c => dropImages(c.messages));
+    cloudDrop(server.code);
+  }
   if (current !== server) return render();
   if (!isHost) return fail('You left the server.');
   members.forEach(m => m.conn.send({ type: 'deleted' }));
@@ -1001,7 +1010,7 @@ function gone(conn) {
 setInterval(() => {
   if (!peer) return;
   if (!isHost) {
-    if (hostLink && gone(hostLink)) fail('The server went offline.');
+    if (hostLink && gone(hostLink)) cloudOpen(current);
     return;
   }
   for (const [id, m] of [...members]) {
@@ -1034,6 +1043,7 @@ function publish() {
   save('servers', servers);
   const snapshot = { type: 'state', invite: current.invite, voiceIds, badges: signedBadges, voiceUsers: voiceIds.map(id => id === peer.id ? publicId(userId) : members.get(id)?.user), icon: current.icon, channels: state.channels, voice: voiceIds.map(nameOf), online: everyone().filter(id => id === peer.id || members.get(id)?.profile).map(profileOf), profiles: current.data.profiles || {}, voiceName: current.data.voiceName || 'Voice', title: current.title };
   everyone().forEach(id => send(id, snapshot));
+  cloudBackup();
 }
 
 function handle(from, msg) {
@@ -1141,7 +1151,8 @@ function handle(from, msg) {
 
 // ---------- everyone ----------
 function request(msg) {
-  if (isHost) handle(peer.id, msg);
+  if (cloud) cloudRequest(msg);
+  else if (isHost) handle(peer.id, msg);
   else if (hostLink?.open) hostLink.send(msg);
 }
 
@@ -1225,6 +1236,7 @@ function disconnect() {
   peer = hostLink = current = state = channelId = null;
   isHost = false;
   members.clear();
+  cloudStop();
   images.clear();
   asked.clear();
   myUser = confirmingMessage = null;
@@ -1259,7 +1271,7 @@ function open(server) {
 
   mine.on('error', err => {
     if (peer !== mine) return;
-    if (err.type === 'peer-unavailable' && !state) fail('That server is offline. Its owner needs to have it open.');
+    if (err.type === 'peer-unavailable' && !state) isHost ? fail('Could not open the server.') : cloudOpen(server);
     else if (err.type === 'unavailable-id') fail('Server is still closing from last time. Wait a minute and click it again.');
     else if (['network', 'server-error', 'browser-incompatible'].includes(err.type)) fail('Connection failed: ' + err.type);
   });
@@ -1285,12 +1297,15 @@ function open(server) {
       state = { channels: server.data.channels, voice: [], online: [], profiles: {}, voiceName: 'Voice' };
       request(hello());
       if (server.data.invite) setInvite(server.data.invite);
+      cloudCollect();
       return;
     }
     hostLink = mine.connect(PREFIX + server.code, { reliable: true });
     hostLink.on('open', () => request(hello()));
     hostLink.on('data', msg => { if (peer === mine) receive(msg); });
-    hostLink.on('close', () => { if (peer === mine) fail('The server went offline.'); });
+    hostLink.on('close', () => { if (peer === mine) cloudOpen(server); });
+    // An owner who lost power can look present for a while.
+    setTimeout(() => { if (peer === mine && !state) cloudOpen(server); }, 10000);
   });
 }
 

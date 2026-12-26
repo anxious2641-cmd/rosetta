@@ -5,6 +5,8 @@ const keep = (key, value) => { try { localStorage.setItem(key, JSON.stringify(va
 const lockedOut = stored('rosetta-banned', null);
 let bannedKeys = new Set(stored('rosetta-bans', []));
 const isBanned = key => !!key && bannedKeys.has(key);
+let staffKeys = new Set(stored('rosetta-staff', []));
+const isStaff = key => !!key && staffKeys.has(key);
 let myRole = '';  // '', 'admin' or 'owner'
 
 if (lockedOut) {
@@ -31,7 +33,13 @@ async function checkBans() {
   if (!NAME_SERVER || checking) return;
   checking = true;
   try {
-    const { keys } = await askNames('/bans');
+    const { keys, staff } = await askNames('/bans');
+    if (Array.isArray(staff) && staff.join() !== [...staffKeys].join()) {
+      staffKeys = new Set(staff);
+      keep('rosetta-staff', staff);
+      identity.then(renderMe);
+      render();
+    }
     if (Array.isArray(keys)) {
       bannedKeys = new Set(keys);
       keep('rosetta-bans', keys);
