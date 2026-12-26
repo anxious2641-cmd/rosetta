@@ -49,6 +49,173 @@ const asOffline = profile => ({ ...profile, presence: 'offline', lastActive: 0 }
 let presence = cleanPresence(load('presence', 'online'));
 const myPresence = () => presence;
 
+// ---------- who is who ----------
+// In a server, a person proves which identity is theirs by signing their id there.
+// Blocking and badges go by that identity, so nobody can borrow someone else's.
+const cleanIdent = v => v && [v.x, v.y, v.sig].every(t => typeof t === 'string' && t.length < 130) ? { x: v.x, y: v.y, sig: v.sig } : '';
+const idents = new Map();    // server|user -> my own proof there
+const proofs = new Map();    // server|user|signature -> their verified key, or ''
+const proofText = (code, user) => new TextEncoder().encode('rosetta-user|' + code + '|' + user);
+async function proveIdentity() {
+  if (!current || !myUser) return;
+  const spot = current.code + '|' + myUser;
+  if (idents.has(spot)) return;
+  await identity;
+  const sig = await crypto.subtle.sign(signing, me.privateKey, proofText(current.code, myUser));
+  idents.set(spot, { ...me.pub, sig: btoa(String.fromCharCode(...new Uint8Array(sig))) });
+  request(hello());
+}
+async function checkProofs(profiles) {
+  const code = current?.code;
+  let found = false;
+  for (const p of profiles) {
+    const ident = cleanIdent(p.ident), spot = code + '|' + p.user + '|' + ident.sig;
+    if (!ident || proofs.has(spot)) continue;
+    proofs.set(spot, '');
+    try {
+      const key = await crypto.subtle.importKey('jwk', { kty: 'EC', crv: 'P-256', x: ident.x, y: ident.y }, algorithm, false, ['verify']);
+      const sig = Uint8Array.from(atob(ident.sig), c => c.charCodeAt(0));
+      if (await crypto.subtle.verify(signing, key, sig, proofText(code, p.user))) {
+        proofs.set(spot, ident.x + '.' + ident.y);
+        found = true;
+      }
+    } catch {}
+  }
+  if (found) render();
+}
+const keyFor = profile => profile.key || (profile.ident && proofs.get(current?.code + '|' + profile.user + '|' + profile.ident.sig)) || '';
+const isOwn = profile => view === 'dm' ? !profile.key || profile.key === me?.key : !profile.user || profile.user === myUser;
+
+// ---------- blocking ----------
+const blockList = () => typeof social === 'object' ? social.blocked : [];
+const isBlockedKey = key => !!key && blockList().some(b => b.key === key);
+const blockEntry = profile => blockList().find(b => (b.key && b.key === keyFor(profile)) ||
+  (b.user && b.user === profile.user && b.code === current?.code));
+const serverProfile = user => state?.online.find(p => p.user === user) || { ...state?.profiles[user], user };
+function muteBlocked() {
+  for (const [id, entry] of calls) {
+    const user = state?.voiceUsers?.[state.voiceIds.indexOf(id)];
+    entry.audio.muted = !!user && !!blockEntry(serverProfile(user));
+  }
+}
+function block(profile) {
+  const key = keyFor(profile);
+  social.blocked.push({ key, user: profile.user || '', code: profile.user ? current?.code : '', name: profile.name || 'Someone' });
+  if (key) cutOff(key);
+  saveSocial();
+  render();
+}
+function unblock(entry) {
+  social.blocked.splice(social.blocked.indexOf(entry), 1);
+  saveSocial();
+  render();
+}
+function renderBlocked() {
+  $('blocked-list').replaceChildren(...blockList().map(entry => {
+    const row = el('div', '', 'row');
+    row.append(el('span', entry.name), el('button', 'Unblock', 'del', () => { unblock(entry); renderBlocked(); }));
+    return row;
+  }));
+  if (!blockList().length) $('blocked-list').append(el('div', 'Nobody.', 'dim'));
+}
+
+// ---------- replies ----------
+let replyingTo = null;  // { chat, id, name, text, from }
+const chatKey = () => view === 'dm' ? 'dm|' + chatId : 'server|' + current?.code + '|' + channelId;
+const cleanReply = r => r && r.id ? { id: clean(r.id, 40), name: clean(r.name, 30), text: clean(r.text, 100), from: clean(r.from, 100) } : undefined;
+function showReplyBar() {
+  if (replyingTo && replyingTo.chat !== chatKey()) replyingTo = null;
+  $('reply-bar').hidden = !replyingTo;
+  if (replyingTo) $('reply-text').textContent = 'Replying to ' + replyingTo.name + ': ' + replyingTo.text;
+}
+function replyButton(m, name) {
+  const button = el('button', '\u21a9', 'del', () => {
+    replyingTo = { chat: chatKey(), id: m.id, name, text: (m.text || 'Image').slice(0, 100), from: m.from || '' };
+    showReplyBar();
+    $('text').focus();
+  });
+  button.title = 'Reply';
+  return button;
+}
+// Goes just above the message text.
+function addQuote(row, reply, blocked) {
+  if (!reply) return;
+  const info = row.children[1];
+  info.insertBefore(el('div', '\u21a9 ' + (blocked ? 'Blocked person' : reply.name + ': ' + reply.text), 'quote dim'), info.lastElementChild);
+}
+function takeReply() {
+  const reply = replyingTo && replyingTo.chat === chatKey() ? replyingTo : null;
+  replyingTo = null;
+  showReplyBar();
+  return reply;
+}
+
+// ---------- badges ----------
+// Badges live in badges.json. Only the publisher's copy can change it, and it reaches
+// everyone else inside a signed update.
+let badgeBook = { badges: [], given: {} }, publisher = false;
+function cleanBook(book) {
+  const badges = (Array.isArray(book?.badges) ? book.badges : []).slice(0, 50)
+    .map(b => ({ id: clean(b.id, 20), name: clean(b.name, 20), emoji: clean(b.emoji, 8), color: cleanHex(b.color) || '#8b7cf6' }))
+    .filter(b => b.id && b.name);
+  const given = {};
+  for (const [key, ids] of Object.entries(book?.given || {})) {
+    const kept = (Array.isArray(ids) ? ids : []).filter(id => badges.some(b => b.id === id));
+    if (kept.length && key.length < 130) given[key] = kept;
+  }
+  return { badges, given };
+}
+const badgesFor = key => (key && badgeBook.given[key] || []).map(id => badgeBook.badges.find(b => b.id === id)).filter(Boolean);
+function badgeChip(badge, short) {
+  const chip = el('span', short ? badge.emoji || badge.name[0] : (badge.emoji + ' ' + badge.name).trim(), short ? 'chip short' : 'chip');
+  chip.title = badge.name;
+  if (!short) chip.style.borderColor = badge.color;
+  if (!short) chip.style.background = badge.color + '40';
+  return chip;
+}
+function saveBook() {
+  badgeBook = cleanBook(badgeBook);
+  window.rosetta?.saveBadges(badgeBook).then(ok => { if (!ok) status('Could not save that badge.'); });
+  renderCard();
+  render();
+}
+
+// ---------- the profile card's buttons ----------
+let cardProfile = null;
+function renderCard() {
+  const profile = cardProfile;
+  if (!profile) return;
+  const key = keyFor(profile) || (isOwn(profile) ? me?.key : ''), own = isOwn(profile);
+  $('card-badges').replaceChildren(...badgesFor(key).map(b => badgeChip(b)));
+  const actions = [];
+  if (!own) {
+    if (key && isFriend(key)) actions.push(sureButton('Remove friend', 'Remove friend', () => { removeFriend(key); $('card').close(); }));
+    const entry = blockEntry(profile);
+    if (entry) actions.push(el('button', 'Unblock', 'del', () => { unblock(entry); renderCard(); }));
+    else if (key || profile.user) actions.push(sureButton('Block', 'Block', () => { block(profile); $('card').close(); }));
+  }
+  $('card-actions').replaceChildren(...actions);
+  $('badge-admin').hidden = !publisher;
+  if (!publisher) return;
+  $('badge-hint').textContent = key ? 'Click a badge to give it or take it back. Publish an update to send changes.'
+    : 'They need the newest version, and to be online, before you can give them a badge.';
+  $('badge-form').hidden = !key;
+  $('badge-toggles').replaceChildren(...(key ? badgeBook.badges : []).map(badge => {
+    const has = badgeBook.given[key]?.includes(badge.id);
+    const row = el('span', '', 'row');
+    const toggle = el('button', (badge.emoji + ' ' + badge.name).trim(), has ? 'on' : '', () => {
+      const ids = badgeBook.given[key] || [];
+      badgeBook.given[key] = has ? ids.filter(id => id !== badge.id) : [...ids, badge.id];
+      saveBook();
+    });
+    row.append(toggle, sureButton('\u2715', 'Delete this badge for everyone', () => {
+      badgeBook.badges = badgeBook.badges.filter(b => b.id !== badge.id);
+      saveBook();
+    }));
+    return row;
+  }));
+}
+
 // ---------- profile colors ----------
 const cleanHex = v => {
   const hex = typeof v === 'string' ? v.trim().replace(/^#/, '').toLowerCase() : '';
@@ -119,8 +286,9 @@ function playSong(data) {
   player.src = data;
   player.volume = outVolume / 100;
   if (speakerId) player.setSinkId?.(speakerId).catch(() => {});
-  player.play().catch(() => {});
+  player.play().catch(() => songNote('Could not play their song.'));
 }
+const songNote = text => { $('card-song-note').textContent = text; };
 function stopSong() {
   const player = $('card-player');
   player.pause();
@@ -132,17 +300,22 @@ async function gotSong(id, data) {
   if (!songsWanted.has(id) || !songData(data) || await songId(data) !== id) return;
   songsWanted.delete(id);
   rememberSong(id, data);
-  if ($('card').open && $('card-player').dataset.id === id) playSong(data);
+  if ($('card').open && $('card-player').dataset.id === id) { songNote(''); playSong(data); }
 }
 async function showSong(profile) {
   const song = cleanSong(profile.song);
   $('card-player').dataset.id = song ? song.id : '';
   stopSong();
+  songNote('');
   if (!song) return;
   const data = songs.get(song.id) || await ownSong(song.id);
   if ($('card-player').dataset.id !== song.id) return;  // closed or changed meanwhile
   if (data) return playSong(data);
-  if (profile.presence === 'offline') return;
+  if (profile.presence === 'offline') return songNote('Their song plays when they\'re online.');
+  songNote('Loading their song\u2026');
+  setTimeout(() => {
+    if (songsWanted.has(song.id) && $('card-player').dataset.id === song.id) songNote('Could not get their song. They may need the newest Rosetta.');
+  }, 30000);
   songsWanted.add(song.id);
   if (view === 'dm') {
     const found = [...links].find(([key]) => social.people[key]?.song?.id === song.id);
@@ -203,7 +376,7 @@ const cleanTime = v => Number.isFinite(v) && v > 0 ? v : 0;
 const autoIdle = () => awaySince && cleanPresence(myPresence()) === 'online';
 const myProfile = () => ({ presence: autoIdle() ? 'idle' : cleanPresence(myPresence()), lastActive: autoIdle() ? awaySince : 0, name: myName(), username: cleanUser($('username').value), avatar,
   banner, colors: myColors, song: mySong, about: clean($('about').value, 200), since });
-const hello = () => ({ type: 'hello', id: userId, ...myProfile() });
+const hello = () => ({ type: 'hello', id: userId, ...myProfile(), ident: idents.get(current?.code + '|' + myUser) || '' });
 
 function picture(profile) {
   if (cleanAvatar(profile.avatar)) {
@@ -235,6 +408,7 @@ function person(profile, text) {
   const row = el('div', '', 'row');
   const info = el('div', '');
   info.append(el('b', profile.name), ' ', el('span', profile.username ? '@' + profile.username : '', 'dim'));
+  info.append(...badgesFor(keyFor(profile)).map(b => badgeChip(b, true)));
   if (text !== undefined) info.append(el('div', text));
   else if (profile.presence) {
     const dot = el('span', '', 'dot ' + cleanPresence(profile.presence));
@@ -260,6 +434,8 @@ function showCard(profile) {
   $('card-activity').textContent = presenceName[cleanPresence(profile.presence)];
   $('card-activity').append(lastActive(profile));
   paintCard($('card'), profile.colors);
+  cardProfile = profile;
+  renderCard();
   $('card').showModal();
   showSong(profile);
 }
@@ -462,6 +638,7 @@ function messageRow(m) {
   const row = person(author, m.text);
   row.children[0].onclick = () => showCard(author);
   row.classList.add('message');
+  if (m.reply) addQuote(row, m.reply, !!blockEntry(serverProfile(m.reply.from)));
   if (m.image) {
     const data = images.get(m.image);
     if (data) {
@@ -478,6 +655,7 @@ function messageRow(m) {
       }
     }
   }
+  if (m.id) row.append(replyButton(m, author.name));
   if (m.id && (isHost || (m.user && m.user === myUser))) {
     const sure = confirmingMessage === m.id;
     const del = el('button', sure ? 'Delete?' : '\u2715', 'del' + (sure ? ' red' : ''), () => {
@@ -636,7 +814,7 @@ function render() {
   $('voice-controls').hidden = !state || !mic;
   $('title-bar').hidden = !state;
   if (!state) { if (renaming !== 'new') $('title-dialog').close(); closeMenu(); }
-  if (!state) return $('messages').replaceChildren();
+  if (!state) { replyingTo = null; showReplyBar(); return $('messages').replaceChildren(); }
   $('server-title').textContent = current.title || current.code;
   $('title-bar').querySelector('.avatar')?.remove();
   $('title-bar').prepend(picture({ avatar: current.icon, name: current.title || current.code }));
@@ -645,7 +823,7 @@ function render() {
   $('voice-title').title = isHost ? 'Right-click to rename' : '';
   $('online-count').textContent = 'Online: ' + state.online.length;
   $('online-names').replaceChildren(...state.online.map(p => {
-    const row = person(p);
+    const row = blockEntry(p) ? person(p, 'Blocked') : person(p);
     row.onclick = () => showCard(p);
     return row;
   }));
@@ -658,7 +836,9 @@ function render() {
   if (menuChannel && !state.channels.some(c => c.id === menuChannel)) closeMenu();
   const channel = state.channels.find(c => c.id === channelId) || state.channels[0];
   channelId = channel.id;
-  $('messages').replaceChildren(...channel.messages.map(messageRow));
+  $('messages').replaceChildren(...channel.messages.filter(m => !blockEntry(serverProfile(m.user))).map(messageRow));
+  showReplyBar();
+  muteBlocked();
   $('messages').scrollTop = $('messages').scrollHeight;
   $('join-voice').hidden = !!mic;
   $('voice').innerHTML = LEAVE_ICON;
@@ -743,7 +923,7 @@ function publish() {
   current.icon = current.data.icon || '';
   current.invite = current.data.invite || '';
   save('servers', servers);
-  const snapshot = { type: 'state', invite: current.invite, voiceIds, icon: current.icon, channels: state.channels, voice: voiceIds.map(nameOf), online: everyone().filter(id => id === peer.id || members.get(id)?.profile).map(profileOf), profiles: current.data.profiles || {}, voiceName: current.data.voiceName || 'Voice', title: current.title };
+  const snapshot = { type: 'state', invite: current.invite, voiceIds, voiceUsers: voiceIds.map(id => id === peer.id ? publicId(userId) : members.get(id)?.user), icon: current.icon, channels: state.channels, voice: voiceIds.map(nameOf), online: everyone().filter(id => id === peer.id || members.get(id)?.profile).map(profileOf), profiles: current.data.profiles || {}, voiceName: current.data.voiceName || 'Voice', title: current.title };
   everyone().forEach(id => send(id, snapshot));
 }
 
@@ -752,7 +932,7 @@ function handle(from, msg) {
   if (msg.type === 'hello') {
     const profile = { name: clean(msg.name, 30) || 'Guest', username: cleanUser(msg.username), avatar: cleanAvatar(msg.avatar),
       presence: cleanPresence(msg.presence), lastActive: cleanTime(msg.lastActive), 
-      banner: keepBanner(msg.banner), colors: cleanColors(msg.colors), song: cleanSong(msg.song), about: clean(msg.about, 200), since: cleanDate(msg.since) };
+      banner: keepBanner(msg.banner), ident: cleanIdent(msg.ident), colors: cleanColors(msg.colors), song: cleanSong(msg.song), about: clean(msg.about, 200), since: cleanDate(msg.since) };
     const user = publicId(clean(msg.id, 40) || from);
     // A username belongs to whoever claimed it first, until they change it.
     const claims = current.data.claims ||= {};
@@ -789,6 +969,8 @@ function handle(from, msg) {
     if (!channel || (!text && !data)) return;
     const user = from === peer.id ? publicId(userId) : members.get(from)?.user;
     const entry = { id: newCode(), name: nameOf(from), user, text };
+    const original = msg.replyTo && channel.messages.find(x => x.id === msg.replyTo);
+    if (original) entry.reply = { id: original.id, name: original.name, text: (original.text || 'Image').slice(0, 100), from: original.user };
     if (data) {
       entry.image = newCode();
       images.set(entry.image, data);
@@ -853,7 +1035,7 @@ function request(msg) {
 
 function receive(msg) {
   if (msg.type === 'state') {
-    state = { channels: msg.channels, voice: msg.voice, online: msg.online || [], profiles: msg.profiles || {}, voiceName: msg.voiceName || 'Voice' };
+    state = { channels: msg.channels, voice: msg.voice, online: msg.online || [], profiles: msg.profiles || {}, voiceName: msg.voiceName || 'Voice', voiceIds: msg.voiceIds || [], voiceUsers: msg.voiceUsers || [] };
     current.title = msg.title;
     current.icon = cleanAvatar(msg.icon);
     current.invite = cleanInvite(msg.invite);
@@ -862,11 +1044,13 @@ function receive(msg) {
     status('');
     voiceSounds(msg.voiceIds || []);
     render();
+    checkProofs([...state.online, ...Object.values(state.profiles)]);
   } else if (msg.type === 'username') {
     const note = msg.taken ? '@' + msg.taken + ' is taken on this server. Choose another.' : '';
     $('username-note').textContent = note;
     serverUsername = msg.held;
     myUser = msg.you;
+    proveIdentity();
     renderMe();
     render();
     if (note) status(note);
@@ -904,7 +1088,7 @@ function track(call) {
   audio.autoplay = true;
   useSpeaker(audio);
   calls.set(call.peer, { call, audio });
-  call.on('stream', stream => { audio.srcObject = stream; });
+  call.on('stream', stream => { audio.srcObject = stream; muteBlocked(); });
   const gone = () => { if (calls.get(call.peer)?.call === call) drop(call.peer); };
   call.on('close', gone);
   call.on('error', gone);
@@ -1014,6 +1198,7 @@ function profileChanged() {
   save('about', $('about').value);
   save('presence', myPresence());
   renderMe();
+  window.rosetta?.nameAccount?.(myName());
   request(hello());
 }
 $('name').onchange = $('username').onchange = $('about').onchange = profileChanged;
@@ -1103,6 +1288,8 @@ $('banner-file').onchange = async () => {
 };
 $('settings-button').onclick = () => {
   $('settings').showModal();
+  renderBlocked();
+  renderAccounts();
   listDevices();
 };
 $('settings-close').onclick = () => $('settings').close();
@@ -1162,10 +1349,10 @@ $('image').onchange = async () => {
     if (!data) return;
     if (chat) {
       if (chat !== chatId) return;
-      sendToChat($('text').value, data);
+      sendToChat($('text').value, data, takeReply());
     } else {
       if (peer !== mine) return;
-      request({ type: 'message', channel, text: $('text').value, image: data });
+      request({ type: 'message', channel, text: $('text').value, image: data, replyTo: takeReply()?.id });
     }
     $('text').value = '';
   } catch {
@@ -1327,8 +1514,10 @@ $('add-channel').onclick = () => request({ type: 'newChannel' });
 
 $('send').onsubmit = e => {
   e.preventDefault();
-  if (view === 'dm') sendToChat($('text').value);
-  else request({ type: 'message', channel: channelId, text: $('text').value });
+  if (!$('text').value.trim()) return;
+  const reply = takeReply();
+  if (view === 'dm') sendToChat($('text').value, undefined, reply);
+  else request({ type: 'message', channel: channelId, text: $('text').value, replyTo: reply?.id });
   $('text').value = '';
 };
 
@@ -1391,6 +1580,44 @@ function applySize(value) {
 }
 $('size-select').onchange = () => { save('textSize', $('size-select').value); applySize($('size-select').value); };
 applySize(load('textSize', '13'));
+
+// ---------- accounts ----------
+// Each account keeps its own data. The app restarts to change between them.
+async function renderAccounts() {
+  const list = await window.rosetta?.accounts?.();
+  $('accounts').hidden = !list;
+  if (!list) return;
+  $('account-list').replaceChildren(...list.slots.map(a => {
+    const row = el('div', '', 'row');
+    row.append(el('span', a.name || 'Account ' + a.slot));
+    if (a.slot === list.active) row.append(el('span', 'Using now', 'dim'));
+    else {
+      row.append(el('button', 'Switch', 'del', () => window.rosetta.switchAccount(a.slot)));
+      if (a.slot !== 1) row.append(sureButton('\u2715', 'Delete this account from this computer', () => window.rosetta.removeAccount(a.slot).then(renderAccounts)));
+    }
+    return row;
+  }));
+  $('account-add').hidden = list.slots.length >= 3;
+}
+$('account-add').onclick = () => window.rosetta.addAccount();
+$('reply-cancel').onclick = () => { replyingTo = null; showReplyBar(); };
+$('badge-form').onsubmit = e => {
+  e.preventDefault();
+  const key = keyFor(cardProfile) || (isOwn(cardProfile) ? me?.key : ''), name = $('badge-name').value.trim();
+  if (!key || !name) return;
+  const id = newCode();
+  badgeBook.badges.push({ id, name, emoji: $('badge-emoji').value.trim(), color: $('badge-color').value });
+  badgeBook.given[key] = [...(badgeBook.given[key] || []), id];
+  $('badge-name').value = $('badge-emoji').value = '';
+  saveBook();
+};
+$('card').addEventListener('close', () => { cardProfile = null; });
+window.rosetta?.nameAccount?.(myName());
+Promise.all([window.rosetta?.readBadges?.(), window.rosetta?.isPublisher?.()]).then(([book, mine]) => {
+  badgeBook = cleanBook(book);
+  publisher = !!mine;
+  render();
+});
 
 window.resizeTo(960, 640);
 renderMe();

@@ -8,6 +8,8 @@ social.groups ||= {};   // id -> { id, name, owner, members: [key] }
 social.chats ||= {};    // chat id (key or group id) -> [message]
 social.outbox ||= {};   // key -> [{ id, data }] waiting to be delivered
 social.unread ||= {};
+social.blocked ||= [];  // [{ key, user, code, name }]
+social.removed ||= {};  // key -> true, so they find out you unfriended them
 
 let me = null;          // { key, pub, privateKey }
 let node = null, nodeName = '', chatId = null;
@@ -92,7 +94,7 @@ function handshake(conn, expected, dialed) {
   conn.on('data', msg => {
     queue = queue.then(async () => {
       if (!msg || typeof msg !== 'object') return;
-      if (verified) return receiveSocial(key, conn, msg);
+      if (verified) return isBlockedKey(key) ? undefined : receiveSocial(key, conn, msg);
       if (msg.type === 'hi' && msg.pub) {
         theirs = { x: String(msg.pub.x), y: String(msg.pub.y) };
         key = keyOf(theirs);
@@ -106,6 +108,7 @@ function handshake(conn, expected, dialed) {
         const ok = await crypto.subtle.verify(signing, publicKey, sig, bytes(nonce + '|' + conn.peer + '|' + node.id + '|' + fingerprint(conn.peerConnection?.remoteDescription)));
         if (!ok || (expected && key !== expected) || key === me.key) return conn.close();
         verified = true;
+        if (isBlockedKey(key)) return turnAway(conn);
         linked(key, conn, dialed);
       }
     }).catch(() => conn.close());
@@ -113,10 +116,26 @@ function handshake(conn, expected, dialed) {
   conn.on('close', () => unlink(key, conn));
 }
 
+// Lets them know they're no longer a friend, then hangs up.
+function turnAway(conn) {
+  conn.send({ type: 'unfriend' });
+  setTimeout(() => conn.close(), 500);
+}
+function cutOff(key) {
+  if (social.people[key]) removeFriend(key);
+  social.removed[key] = true;
+  const conn = links.get(key);
+  if (!conn) return;
+  links.delete(key);
+  turnAway(conn);
+}
+
 function linked(key, conn, dialed) {
   links.set(key, conn);
   if (dialed) dialing.delete(dialed);
   conn.send({ type: 'profile', ...myProfile() });
+  if (dialed && wanted.has(dialed)) delete social.removed[key];
+  if (social.removed[key]) conn.send({ type: 'unfriend' });
   // Adding someone by username: now that we know who they are, send the request.
   if (dialed && wanted.delete(dialed)) {
     const person = social.people[key] ||= { username: dialed, name: dialed };
@@ -138,6 +157,7 @@ function reconnect() {
   if (!node) return;
   for (const [key, person] of Object.entries(social.people)) {
     if (links.has(key)) flush(key);
+    else if (isBlockedKey(key)) continue;
     else if (person.status === 'friend' || sharesGroup(key) || social.outbox[key]?.length) dial(person.username, key);
   }
 }
@@ -158,10 +178,11 @@ setInterval(() => {
 }, 2000);
 
 // A friend's saved profile only shows a status while you're connected to them.
-const liveProfile = key => links.has(key) ? social.people[key] : asOffline(social.people[key] || { name: 'Someone' });
+const liveProfile = key => ({ ...(links.has(key) ? social.people[key] : asOffline(social.people[key] || { name: 'Someone' })), key });
 
 // ---------- delivery ----------
 function queueFor(key, data) {
+  if (isBlockedKey(key)) return;
   (social.outbox[key] ||= []).push({ id: newCode() + newCode(), data });
   saveSocial();
   if (links.has(key)) flush(key);
@@ -200,6 +221,7 @@ function incomingMessage(chat, from, data) {
   const text = clean(m?.text, 1000), picture = cleanImage(data.picture);
   if (!m || (!text && !picture)) return;
   const message = { id: clean(m.id, 40), from, text };
+  if (m.reply) message.reply = cleanReply(m.reply);
   if (social.chats[chat]?.some(x => x.id === message.id)) return;
   if (picture) message.image = keepPicture(picture);
   addMessage(chat, message);
@@ -227,6 +249,10 @@ function receiveSocial(key, conn, msg) {
     return view === 'dm' && render();
   }
   if (msg.type === 'call') return receiveCall(key, msg);
+  if (msg.type === 'unfriend') {
+    if (['friend', 'in'].includes(social.people[key]?.status)) removeFriend(key, false);
+    return;
+  }
   if (msg.type === 'getSong') return ownSong(msg.id).then(data => data && conn.send({ type: 'song', id: msg.id, data }));
   if (msg.type === 'song') return gotSong(msg.id, msg.data);
   if (msg.type === 'profile') {
@@ -242,6 +268,7 @@ function receiveSocial(key, conn, msg) {
   const data = msg.data;
   let person = social.people[key];
   if (data.type === 'request') {
+    delete social.removed[key];
     const pending = Object.values(social.people).filter(p => p.status === 'in').length;
     if (!person && pending >= 50) return;
     person ||= social.people[key] = { ...conn.profile };
@@ -286,14 +313,19 @@ function addFriend() {
 }
 
 function accept(key) {
+  delete social.removed[key];
   social.people[key].status = 'friend';
   queueFor(key, { type: 'accept' });
   saveSocial();
   render();
 }
 
-function removeFriend(key) {
+function removeFriend(key, tell = true) {
   if (pm?.key === key) endCall();
+  if (tell && ['friend', 'in'].includes(social.people[key]?.status)) {
+    social.removed[key] = true;
+    links.get(key)?.send({ type: 'unfriend' });
+  }
   dropImages(social.chats[key] || []);
   delete social.chats[key];
   delete social.outbox[key];
@@ -301,8 +333,9 @@ function removeFriend(key) {
   if (sharesGroup(key)) social.people[key].status = 'group';
   else {
     delete social.people[key];
-    links.get(key)?.close();
+    const conn = links.get(key);
     links.delete(key);
+    if (conn) setTimeout(() => conn.close(), 500);  // time for the message above to leave
   }
   if (chatId === key) chatId = null;
   saveSocial();
@@ -312,10 +345,11 @@ function removeFriend(key) {
 const groupData = group => ({ id: group.id, name: group.name, owner: group.owner, members: group.members.map(key => ({
   key, username: key === me.key ? nodeName : social.people[key]?.username, name: nameFor(key) })) });
 
-function sendToChat(text, picture) {
+function sendToChat(text, picture, reply) {
   text = clean(text, 1000);
   if (!chatId || (!text && !picture)) return;
   const message = { id: newCode() + newCode(), from: me.key, text };
+  if (reply) message.reply = cleanReply(reply);
   if (picture) message.image = keepPicture(picture);
   const group = social.groups[chatId];
   addMessage(chatId, message);
@@ -432,20 +466,23 @@ function renderSocial() {
     }));
   }
   if (!open) {
+    showReplyBar();
     $('messages').replaceChildren(el('div', 'Pick a friend or group to start chatting.', 'dim'));
     return renderBadge();
   }
-  const messages = social.chats[chatId] || [];
+  const messages = (social.chats[chatId] || []).filter(m => !isBlockedKey(m.from));
+  showReplyBar();
   $('messages').replaceChildren(...messages.map(m => {
     const profile = m.from === me.key ? myProfile() : liveProfile(m.from);
     const row = person(profile, m.text);
     row.classList.add('message');
     row.children[0].onclick = () => showCard(profile);
+    addQuote(row, m.reply, isBlockedKey(m.reply?.from));
     if (m.image) attachPicture(row, m.image);
     if (social.outbox && Object.values(social.outbox).some(q => q.some(i => i.data.message?.id === m.id))) {
       row.children[1].append(el('div', 'Waiting to be delivered', 'dim'));
     }
-    row.append(sureButton('\u2715', 'Delete for me', () => {
+    row.append(replyButton(m, profile.name), sureButton('\u2715', 'Delete for me', () => {
       dropImages(social.chats[chatId].splice(social.chats[chatId].indexOf(m), 1));
       for (const key of Object.keys(social.outbox)) social.outbox[key] = social.outbox[key].filter(i => i.data.message?.id !== m.id);
       saveSocial();
@@ -488,6 +525,7 @@ $('new-group').onclick = () => {
   }));
   $('group-dialog').showModal();
 };
+$('chat-name').onclick = () => showCard(liveProfile(chatId));
 $('group-cancel').onclick = () => $('group-dialog').close();
 $('group-form').onsubmit = e => {
   e.preventDefault();

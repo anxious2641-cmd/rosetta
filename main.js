@@ -38,6 +38,71 @@ async function checkForUpdate() {
   }
 }
 
+// Up to three accounts. The first uses the app's normal storage, so existing data stays.
+const accountsFile = () => path.join(app.getPath('userData'), 'accounts.json');
+const partitionFor = slot => slot === 1 ? '' : 'persist:account' + slot;
+function readAccounts() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(accountsFile(), 'utf8'));
+    const slots = saved.slots.filter(a => [1, 2, 3].includes(a.slot));
+    if (slots.some(a => a.slot === saved.active)) return { active: saved.active, slots };
+  } catch {}
+  return { active: 1, slots: [{ slot: 1, name: '' }] };
+}
+const writeAccounts = accounts => fs.writeFileSync(accountsFile(), JSON.stringify(accounts));
+
+function restart() {
+  session.defaultSession.flushStorageData();
+  app.relaunch();
+  app.quit();
+}
+ipcMain.handle('accounts', () => readAccounts());
+ipcMain.on('name-account', (event, name) => {
+  const accounts = readAccounts();
+  const mine = accounts.slots.find(a => a.slot === accounts.active);
+  mine.name = String(name).slice(0, 30);
+  writeAccounts(accounts);
+});
+ipcMain.on('add-account', event => {
+  const accounts = readAccounts();
+  const slot = [2, 3].find(n => !accounts.slots.some(a => a.slot === n));
+  if (!slot) return;
+  accounts.slots.push({ slot, name: '' });
+  accounts.active = slot;
+  writeAccounts(accounts);
+  event.sender.session.flushStorageData();
+  restart();
+});
+ipcMain.on('switch-account', (event, slot) => {
+  const accounts = readAccounts();
+  if (slot === accounts.active || !accounts.slots.some(a => a.slot === slot)) return;
+  accounts.active = slot;
+  writeAccounts(accounts);
+  event.sender.session.flushStorageData();
+  restart();
+});
+ipcMain.handle('remove-account', async (event, slot) => {
+  const accounts = readAccounts();
+  if (slot === 1 || slot === accounts.active || ![2, 3].includes(slot)) return;
+  await session.fromPartition(partitionFor(slot)).clearStorageData();
+  accounts.slots = accounts.slots.filter(a => a.slot !== slot);
+  writeAccounts(accounts);
+});
+
+// Badges. Only the publisher's computer (the one holding the signing key) may change them.
+const badgeFile = path.join(__dirname, 'badges.json');
+ipcMain.handle('read-badges', () => { try { return JSON.parse(fs.readFileSync(badgeFile, 'utf8')); } catch { return null; } });
+ipcMain.handle('is-publisher', () => fs.existsSync(publisherKey));
+ipcMain.handle('save-badges', (event, book) => {
+  if (!fs.existsSync(publisherKey)) return false;
+  try {
+    fs.writeFileSync(badgeFile, JSON.stringify(book, null, 2));
+    return true;
+  } catch {
+    return false;
+  }
+});
+
 app.whenReady().then(async () => {
   // A new version restarts the app before the window opens.
   if (await checkForUpdate()) {
@@ -47,8 +112,10 @@ app.whenReady().then(async () => {
   // Updates found while you're using the app take effect the next time you open it.
   setInterval(checkForUpdate, 30 * 60 * 1000);
   if (process.platform === 'win32' && !app.isPackaged) nameForWindows();
+  const partition = partitionFor(readAccounts().active);
+  const storage = partition ? session.fromPartition(partition) : session.defaultSession;
   // Allow the microphone only; deny every other permission.
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+  storage.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (permission === 'speaker-selection') return callback(true);
     callback(permission === 'media' && !(details.mediaTypes || []).includes('video'));
   });
@@ -58,7 +125,7 @@ app.whenReady().then(async () => {
   const ownBar = process.platform === 'win32';
   const win = new BrowserWindow({ width: 420, height: 560, autoHideMenuBar: true, icon,
     ...(ownBar && { titleBarStyle: 'hidden', titleBarOverlay: { color: '#1a1a1d', symbolColor: '#dddddd', height: 32 } }),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false } });
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, ...(partition && { partition }) } });
   ipcMain.on('title-bar', (event, color, symbolColor) => {
     const hex = /^#[0-9a-f]{6}$/i;
     if (ownBar && hex.test(color) && hex.test(symbolColor)) win.setTitleBarOverlay({ color, symbolColor, height: 32 });
@@ -71,7 +138,7 @@ app.whenReady().then(async () => {
       relaunchCommand: app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${__dirname}"`, relaunchDisplayName: 'Rosetta' });
   }
   win.loadFile('index.html');
-  const flush = () => session.defaultSession.flushStorageData();
+  const flush = () => storage.flushStorageData();
   setInterval(flush, 1000);
   win.on('close', flush);
 });
