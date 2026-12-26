@@ -79,6 +79,11 @@
   #messages .message button.del { visibility: hidden; padding: 2px 8px; flex: none; }
   #messages .message:hover button.del, #messages .message button.del.red { visibility: visible; }
   #settings select, #settings-close { width: 100%; }
+  #admin form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+  #admin form > * { width: 100%; }
+  #admin .row { justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
+  #admin-close { margin-top: 16px; }
+  #banned::backdrop { background: var(--bg); }
   #settings-close { margin-top: 16px; }
   [hidden] { display: none !important; }
   /* Messages stack up from the bottom. */
@@ -315,7 +320,7 @@
         </button>
         <button id="voice" class="red" title="Leave voice" aria-label="Leave voice"></button>
       </div>
-    <div id="me" class="row"><button class="item" id="me-button"></button><button class="del" id="settings-button" title="Audio settings">&#9881;</button></div>
+    <div id="me" class="row"><button class="item" id="me-button"></button><button class="del" id="admin-button" title="Admin panel" hidden>&#128737;</button><button class="del" id="settings-button" title="Audio settings">&#9881;</button></div>
     </div>
   </aside>
   <main>
@@ -395,6 +400,31 @@
       <div id="blocked-list"></div>
       <div id="app-version" class="dim"></div>
       <button id="settings-close">Done</button>
+  </dialog>
+  <dialog id="admin">
+    <b>Admin panel</b>
+    <div id="admin-note" class="dim"></div>
+    <h4>Ban someone</h4>
+    <form id="ban-form">
+      <input id="ban-name" placeholder="Their username" maxlength="20" autocomplete="off">
+      <input id="ban-reason" placeholder="Reason (they will see it)" maxlength="200" autocomplete="off">
+      <button class="red">Ban</button>
+    </form>
+    <h4>Banned</h4>
+    <div id="ban-list"></div>
+    <div id="admin-owner" hidden>
+      <h4>Admins</h4>
+      <form id="grant-form">
+        <input id="grant-name" placeholder="Their username" maxlength="20" autocomplete="off">
+        <button>Make admin</button>
+      </form>
+      <div id="admin-list"></div>
+    </div>
+    <button type="button" id="admin-close">Done</button>
+  </dialog>
+  <dialog id="banned">
+    <b>You have been banned from Rosetta.</b>
+    <div id="banned-reason" class="dim"></div>
   </dialog>
   <dialog id="profile" class="card">
     <button id="banner" class="banner" title="Change banner"></button>
@@ -509,6 +539,7 @@
     <div id="online-names"></div>
   </aside>
   <script src="node_modules/peerjs/dist/peerjs.min.js"></script>
+  <script src="admin.js"></script>
   <script src="app.js"></script>
   <script src="social.js"></script>
   <script src="calls.js"></script>

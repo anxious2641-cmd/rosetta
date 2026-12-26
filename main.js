@@ -1,7 +1,10 @@
 const { app, BrowserWindow, ipcMain, session, shell, systemPreferences } = require('electron');
 const fs = require('fs');
+const os = require('os');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const path = require('path');
-const { update, publisherKey, badgeStore } = require('./updater');
+const { update, publisherKey, sha256, badgeStore } = require('./updater');
 const icon = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 app.setAppUserModelId('rosetta.app');  // lets Windows show this app's own taskbar icon
 
@@ -96,6 +99,22 @@ ipcMain.handle('offer-badges', (event, signed) => badges.offer(signed));
 ipcMain.handle('is-publisher', () => fs.existsSync(publisherKey));
 ipcMain.handle('save-badges', (event, book) => {
   try { return badges.save(book); } catch { return null; }
+});
+// Bans. The device id lets a ban cover every account on a computer; only a hash of it is sent.
+ipcMain.handle('device-id', () => {
+  let id = os.hostname() + '|' + os.homedir();
+  if (process.platform === 'win32') {
+    try {
+      const out = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid'], { encoding: 'utf8', windowsHide: true });
+      id = out.match(/MachineGuid\s+REG_SZ\s+(\S+)/)[1];
+    } catch {}
+  }
+  return sha256('rosetta-device:' + id);
+});
+// Proves to the ban service that this is the publisher's computer.
+ipcMain.handle('owner-sign', (event, data) => {
+  if (typeof data !== 'string' || data.length > 2000 || !fs.existsSync(publisherKey)) return null;
+  return crypto.sign(null, Buffer.from('admin:' + data), fs.readFileSync(publisherKey)).toString('base64');
 });
 ipcMain.handle('version', () => {
   try { return Number(fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8')) || 0; } catch { return 0; }

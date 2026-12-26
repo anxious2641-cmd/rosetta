@@ -172,7 +172,7 @@ async function checkProofs(profiles) {
       }
     } catch {}
   }
-  if (found) render();
+  if (found) { render(); dropBanned(); }
 }
 const keyFor = profile => profile.key || (profile.ident && proofs.get(current?.code + '|' + profile.user + '|' + profile.ident.sig)) || '';
 const isOwn = profile => view === 'dm' ? !profile.key || profile.key === me?.key : !profile.user || profile.user === myUser;

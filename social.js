@@ -94,7 +94,7 @@ function handshake(conn, expected, dialed) {
   conn.on('data', msg => {
     queue = queue.then(async () => {
       if (!msg || typeof msg !== 'object') return;
-      if (verified) return isBlockedKey(key) ? undefined : receiveSocial(key, conn, msg);
+      if (verified) return isBlockedKey(key) || isBanned(key) ? undefined : receiveSocial(key, conn, msg);
       if (msg.type === 'hi' && msg.pub) {
         theirs = { x: String(msg.pub.x), y: String(msg.pub.y) };
         key = keyOf(theirs);
@@ -118,6 +118,7 @@ function handshake(conn, expected, dialed) {
           }
         }
         verified = true;
+        if (isBanned(key)) return conn.close();
         if (isBlockedKey(key)) return turnAway(conn);
         linked(key, conn, dialed);
       }
@@ -328,7 +329,7 @@ async function mailTo(key, kind) {
 
 function takeMail(item) {
   const key = clean(item.key, 130), username = cleanUser(item.username);
-  if (!key || !username || key === me.key || isBlockedKey(key)) return;
+  if (!key || !username || key === me.key || isBlockedKey(key) || isBanned(key)) return;
   let person = social.people[key];
   if (item.kind === 'accept') {
     if (person?.status !== 'out') return;

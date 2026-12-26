@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('rosetta', {
   removeAccount: slot => ipcRenderer.invoke('remove-account', slot),
   readBadges: () => ipcRenderer.invoke('read-badges'),
   offerBadges: signed => ipcRenderer.invoke('offer-badges', signed),
+  deviceId: () => ipcRenderer.invoke('device-id'),
+  ownerSign: data => ipcRenderer.invoke('owner-sign', data),
   version: () => ipcRenderer.invoke('version'),
   isPublisher: () => ipcRenderer.invoke('is-publisher'),
   saveBadges: book => ipcRenderer.invoke('save-badges', book),
