@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('rosetta', {
   deviceId: () => ipcRenderer.invoke('device-id'),
   ownerSign: data => ipcRenderer.invoke('owner-sign', data),
   version: () => ipcRenderer.invoke('version'),
+  changelog: () => ipcRenderer.invoke('changelog'),
   isPublisher: () => ipcRenderer.invoke('is-publisher'),
   saveBadges: book => ipcRenderer.invoke('save-badges', book),
   onMinimized: callback => ipcRenderer.on('minimized', (event, minimized) => callback(minimized)),

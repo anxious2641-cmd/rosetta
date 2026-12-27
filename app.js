@@ -1423,13 +1423,46 @@ $('banner-file').onchange = async () => {
 $('settings-button').onclick = () => {
   $('settings').showModal();
   window.rosetta?.version?.().then(v => {
-    $('app-version').textContent = v ? 'v.' + String(v).padStart(3, '0') : '';
+    $('app-version').textContent = v ? versionName(v) : '';
   });
   renderBlocked();
   renderAccounts();
   listDevices();
 };
 $('settings-close').onclick = () => $('settings').close();
+
+// The update log. It opens by itself once after each update.
+const versionName = v => 'v.' + String(v).padStart(3, '0');
+async function showChangelog() {
+  const [book, mine] = await Promise.all([window.rosetta?.changelog?.(), window.rosetta?.isPublisher?.()]);
+  const entries = [...(book?.log || [])];
+  // Only the publisher sees what is still waiting to be published.
+  if (mine && book?.next?.length) entries.unshift({ title: 'Not published yet', notes: book.next });
+  const rows = [];
+  for (const entry of entries) {
+    const heading = entry.title || versionName(entry.version) + (entry.date ? ' \u00b7 ' + entry.date : '');
+    const list = el('ul');
+    list.append(...(entry.notes || []).map(note => el('li', String(note))));
+    rows.push(el('h4', String(heading)), list);
+  }
+  $('changelog-list').replaceChildren(...(rows.length ? rows : [el('p', 'Nothing here yet.', 'dim')]));
+  if (!$('changelog').open) $('changelog').showModal();
+  $('changelog').scrollTop = 0;
+}
+async function showChangelogAfterUpdate() {
+  const returning = !!load('name', '');
+  const [version, book] = await Promise.all([window.rosetta?.version?.(), window.rosetta?.changelog?.()]);
+  if (!version || version <= load('seenVersion', 0)) return;
+  save('seenVersion', version);
+  // Someone opening Rosetta for the first time has no update to hear about.
+  if (returning && book?.log?.some(e => e.version === version) && !document.querySelector('dialog[open]')) showChangelog();
+}
+$('changelog-open').onclick = () => { $('settings').close(); showChangelog(); };
+$('changelog-close').onclick = () => $('changelog').close();
+$('changelog').onclick = e => {
+  const box = $('changelog').getBoundingClientRect();
+  if (e.target === $('changelog') && (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom)) $('changelog').close();
+};
 // A click on the dimmed area around the window closes it too.
 $('settings').onclick = e => {
   const box = $('settings').getBoundingClientRect();
@@ -1827,6 +1860,8 @@ Promise.all([window.rosetta?.readBadges?.(), window.rosetta?.isPublisher?.()]).t
 window.resizeTo(960, 640);
 renderMe();
 render();
+
+showChangelogAfterUpdate();
 
 // A GIF banner is loaded after startup.
 if (load('banner', '') === 'gif') {

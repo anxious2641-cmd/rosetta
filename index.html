@@ -78,7 +78,10 @@
   .message > div { flex: 1; min-width: 0; }
   #messages .message button.del { visibility: hidden; padding: 2px 8px; flex: none; }
   #messages .message:hover button.del, #messages .message button.del.red { visibility: visible; }
-  #settings select, #settings-close { width: 100%; }
+  #settings select, #settings-close, #changelog-open, #changelog-close { width: 100%; }
+  #changelog { width: min(400px, calc(100vw - 32px)); max-height: calc(100vh - 80px); }
+  #changelog li { margin: 4px 0; color: var(--text); overflow-wrap: anywhere; }
+  #changelog-close { margin-top: 12px; }
   #admin form { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
   #admin form > * { width: 100%; }
   #admin .row { justify-content: space-between; gap: 8px; overflow-wrap: anywhere; }
@@ -181,8 +184,8 @@
   button, input, select, textarea { border-radius: 9px; }
   button:hover:not(:disabled) { box-shadow: 0 4px 12px rgba(0, 0, 0, .25); }
   input:focus, textarea:focus { outline: 1px solid var(--accent); box-shadow: 0 0 0 4px var(--glow); }
-  #group-create, #title-save, #settings-close, #join-voice, #new-code-join, #send button:not(#attach), #create { background: var(--button); color: var(--text); font-weight: 600; }
-  #group-create:hover, #title-save:hover, #settings-close:hover, #join-voice:hover, #new-code-join:hover, #send button:not(#attach):hover, #create:hover { background: var(--hover); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
+  #group-create, #title-save, #settings-close, #changelog-close, #join-voice, #new-code-join, #send button:not(#attach), #create { background: var(--button); color: var(--text); font-weight: 600; }
+  #group-create:hover, #title-save:hover, #settings-close:hover, #changelog-close:hover, #join-voice:hover, #new-code-join:hover, #send button:not(#attach):hover, #create:hover { background: var(--hover); box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
   @keyframes pulse { from { box-shadow: 0 0 0 0 var(--line); } 50% { box-shadow: 0 0 0 7px transparent; } }
   #rail button.on { outline: 2px solid var(--accent); box-shadow: 0 0 16px var(--glow); }
   .avatar:not(img) { background: var(--gradient); color: #fff; font-weight: 700; }
@@ -433,6 +436,11 @@
     <button id="menu-duplicate">Duplicate</button>
     <button id="menu-delete">Delete</button>
   </div>
+  <dialog id="changelog">
+    <b>What's new</b>
+    <div id="changelog-list"></div>
+    <button type="button" id="changelog-close">Done</button>
+  </dialog>
   <dialog id="settings">
     <b>Settings</b>
       <h4>Theme</h4>
@@ -464,6 +472,7 @@
       <h4>Blocked people</h4>
       <div id="blocked-list"></div>
       <div id="app-version" class="dim"></div>
+      <button type="button" id="changelog-open">What's new</button>
       <button id="settings-close">Done</button>
   </dialog>
   <dialog id="admin">

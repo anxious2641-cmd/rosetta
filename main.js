@@ -5,6 +5,9 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const path = require('path');
 const { update, publisherKey, sha256, badgeStore } = require('./updater');
+// How long the seal takes to do its entrance in splash.html.
+const SPLASH_TIME = 3500;
+const wait = ms => new Promise(done => setTimeout(done, ms));
 const icon = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 app.setAppUserModelId('rosetta.app');  // lets Windows show this app's own taskbar icon
 
@@ -116,18 +119,15 @@ ipcMain.handle('owner-sign', (event, data) => {
   if (typeof data !== 'string' || data.length > 2000 || !fs.existsSync(publisherKey)) return null;
   return crypto.sign(null, Buffer.from('admin:' + data), fs.readFileSync(publisherKey)).toString('base64');
 });
+// What changed in each version. publish.js keeps changelog.json up to date.
+ipcMain.handle('changelog', () => {
+  try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'changelog.json'), 'utf8')); } catch { return null; }
+});
 ipcMain.handle('version', () => {
   try { return Number(fs.readFileSync(path.join(__dirname, 'version.txt'), 'utf8')) || 0; } catch { return 0; }
 });
 
 app.whenReady().then(async () => {
-  // A new version restarts the app before the window opens.
-  if (await checkForUpdate()) {
-    app.relaunch();
-    return app.exit();
-  }
-  // Updates found while you're using the app take effect the next time you open it.
-  setInterval(checkForUpdate, 30 * 60 * 1000);
   if (process.platform === 'win32' && !app.isPackaged) nameForWindows();
   const partition = partitionFor(readAccounts().active);
   const storage = partition ? session.fromPartition(partition) : session.defaultSession;
@@ -140,7 +140,7 @@ app.whenReady().then(async () => {
 
   // On Windows the app draws its own top bar so it can follow the theme.
   const ownBar = process.platform === 'win32';
-  const win = new BrowserWindow({ width: 420, height: 560, autoHideMenuBar: true, icon,
+  const win = new BrowserWindow({ width: 960, height: 640, autoHideMenuBar: true, icon, backgroundColor: '#121214',
     ...(ownBar && { titleBarStyle: 'hidden', titleBarOverlay: { color: '#121214', symbolColor: '#abacb2', height: 32 } }),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false, ...(partition && { partition }) } });
   ipcMain.on('title-bar', (event, color, symbolColor) => {
@@ -154,10 +154,28 @@ app.whenReady().then(async () => {
     win.setAppDetails({ appId: 'rosetta.app', appIconPath: icon, appIconIndex: 0,
       relaunchCommand: app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${__dirname}"`, relaunchDisplayName: 'Rosetta' });
   }
-  win.loadFile('index.html');
   const flush = () => storage.flushStorageData();
   setInterval(flush, 1000);
   win.on('close', flush);
+
+  // The seal goes first. Nothing of the app loads until it has finished.
+  const seal = win.loadFile('splash.html').then(() => wait(SPLASH_TIME)).catch(() => {});
+  const updated = await checkForUpdate();
+  if (win.isDestroyed()) return;
+  // A new version restarts the app before any of it loads.
+  if (updated) {
+    app.relaunch();
+    return app.exit();
+  }
+  // Updates found while you're using the app take effect the next time you open it.
+  setInterval(checkForUpdate, 30 * 60 * 1000);
+  await seal;
+  if (win.isDestroyed()) return;
+  await win.webContents.executeJavaScript("document.body.classList.add('leaving')").catch(() => {});
+  await wait(250);
+  if (win.isDestroyed()) return;
+  await win.loadFile('index.html');
+  if (win.isMinimized()) win.webContents.send('minimized', true);
 });
 
 app.on('window-all-closed', () => app.quit());
